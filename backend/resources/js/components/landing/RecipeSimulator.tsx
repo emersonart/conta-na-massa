@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 
 const examples = [
   { name: 'Bolo de cenoura', unit: 'fatia', yield: 12, item: 'Farinha', quantity: 0.3, price: 6, other: 16.2, minutes: 45 },
@@ -45,8 +46,11 @@ export function RecipeSimulator() {
   const [index, setIndex] = useState(0);
   return <section id="simulador" aria-labelledby="sim-title" className="min-w-0 border-t-4 border-[#E85D04] bg-[#FDFBF7] p-5 ring-1 ring-[#E5DDD0] sm:p-8">
     <h2 id="sim-title" className="text-2xl font-semibold">Simule uma ficha técnica</h2>
-    <label className="mt-4 block text-sm">Receita ilustrativa
-      <select value={index} onChange={e => setIndex(Number(e.target.value))} data-umami-event="landing-sim-recipe" className="mt-1 block w-full border-b border-[#E5DDD0] bg-[#FDFBF7] py-2 font-heading text-xl font-semibold">{examples.map((r,i) => <option value={i} key={r.name}>{r.name}</option>)}</select>
+    <label className="mt-4 block text-sm font-medium text-[#495057]">Receita ilustrativa
+      <span className="relative mt-2 block">
+        <select value={index} onChange={e => setIndex(Number(e.target.value))} data-umami-event="landing-sim-recipe" className="block w-full appearance-none rounded-lg border border-[#E5DDD0] bg-[#F8F6F0] py-3 pl-4 pr-11 font-heading text-lg font-semibold text-[#212529] shadow-sm transition-colors hover:border-[#C9BFAF] focus-visible:border-[#2D6A4F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F]/20">{examples.map((r,i) => <option value={i} key={r.name}>{r.name}</option>)}</select>
+        <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#1B4332]" />
+      </span>
     </label>
     <Worksheet key={index} recipe={examples[index]} />
   </section>;

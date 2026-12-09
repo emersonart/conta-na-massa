@@ -34,6 +34,10 @@ O **Conta na Massa** resolve isso automaticamente através de **fichas técnicas
 
 ## ✨ Funcionalidades
 
+### 🌐 Landing Page Pública & Simulador Interativo
+- Apresentação pública em `/` com acesso direto para criação de conta (`/login?mode=register`) e login.
+- **Simulador de ficha técnica** com receitas ilustrativas (bolo de cenoura, marmita de frango e cento de coxinhas) e recálculo instantâneo de custo por porção, lucro e preço de venda.
+
 ### 🌾 Despensa de Ingredientes
 - Cadastro ágil com o valor da embalagem de compra.
 - Armazenamento padronizado em unidades base no banco (`g`, `ml`, `un`) com conversão inteligente na interface (`kg`, `L`).
@@ -106,15 +110,16 @@ O **Conta na Massa** é construído como um monólito integrado moderno (*Single
 
 ```text
 conta-na-massa/
+├── .github/                 # Templates de Issues, PRs e Dependabot
 ├── backend/
 │   ├── app/                 # Models, Controllers, Services e IA Guardrails
 │   ├── resources/
 │   │   ├── js/              # Frontend SPA (React 19, TypeScript, Zustand, Tailwind v4)
 │   │   │   ├── api/         # Cliente Axios e interceptors
-│   │   │   ├── components/  # Componentes reutilizáveis (UI e Layout)
-│   │   │   ├── pages/       # Páginas (Dashboard, Despensa, Receitas, Modo Vibe)
+│   │   │   ├── components/  # Componentes reutilizáveis (UI, Layout, Landing e Privacidade)
+│   │   │   ├── pages/       # Páginas (Landing, Auth, Dashboard, Despensa, Receitas, Modo Vibe, Conta)
 │   │   │   └── stores/      # Gerenciamento de estado global com Zustand
-│   │   └── views/           # Blade host da SPA (welcome.blade.php)
+│   │   └── views/           # Blade host da SPA e templates de e-mail
 │   ├── routes/              # Rotas web (catch-all SPA) e API RESTful (/api/v1)
 │   └── vite.config.ts       # Configuração do Vite com plugin Laravel e React
 ├── docker/                  # Configurações de contêineres Docker
@@ -189,6 +194,7 @@ php artisan test
 
 # Build e verificação de tipagem do frontend (React 19 + TypeScript)
 cd backend
+npm run typecheck
 npm run build
 ```
 
@@ -200,6 +206,7 @@ npm run build
 - 🔌 [Especificação da API RESTful](docs/API.md)
 - 🛡️ [Política de Segurança e Reporte](docs/SECURITY.md)
 - 🤝 [Guia de Contribuição](docs/CONTRIBUTING.md)
+- 💬 [Código de Conduta](CODE_OF_CONDUCT.md)
 - 📜 [Changelog e Versões](CHANGELOG.md)
 
 ---

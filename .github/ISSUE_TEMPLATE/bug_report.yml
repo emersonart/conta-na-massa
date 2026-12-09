@@ -1,0 +1,47 @@
+name: Relato de Bug
+description: Reportar um erro ou comportamento inesperado no Conta na Massa
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por ajudar a melhorar o **Conta na Massa**! Preencha os campos abaixo para facilitar a reprodução e correção do problema.
+  - type: textarea
+    id: description
+    attributes:
+      label: Descrição do problema
+      description: Explique de forma clara e objetiva o que aconteceu.
+      placeholder: Ex.: Ao salvar uma receita com rendimento zero, a página exibe erro 500.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      description: Liste o passo a passo para reproduzir o comportamento.
+      placeholder: |
+        1. Acesse '...'
+        2. Clique em '...'
+        3. Preencha '...'
+        4. Veja o erro
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamento esperado vs. atual
+      description: O que deveria acontecer e o que realmente aconteceu.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Ambiente
+      description: Informe SO, navegador, PHP/Node ou se está usando Docker.
+      placeholder: |
+        - Ambiente: Docker Compose / Local
+        - Navegador: Chrome / Firefox
+        - Versão / Commit:
+    validations:
+      required: false

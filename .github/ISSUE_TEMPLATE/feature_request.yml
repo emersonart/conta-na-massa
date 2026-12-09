@@ -1,0 +1,30 @@
+name: Sugestão de Funcionalidade
+description: Propor uma melhoria ou nova funcionalidade para o Conta na Massa
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tem uma ideia para tornar o **Conta na Massa** ainda melhor? Compartilhe os detalhes abaixo!
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema ou necessidade
+      description: Qual problema do dia a dia na confeitaria/panificação ou gestão de custos essa funcionalidade resolve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solução proposta
+      description: Descreva como você imagina a funcionalidade ou fluxo na aplicação.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+      description: Há alguma alternativa ou referência que você já utiliza ou considerou?
+    validations:
+      required: false

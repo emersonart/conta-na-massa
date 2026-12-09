@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Relatar Vulnerabilidade de Segurança (Privado)
+    url: https://github.com/emersonart/conta-na-massa/security/advisories/new
+    about: Nunca abra uma issue pública para vulnerabilidades de segurança. Use o Security Advisory privado.

@@ -23,6 +23,14 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Documentação completa: README, ARCHITECTURE, API, SECURITY, CONTRIBUTING.
 - Suporte a Docker e Docker Compose para desenvolvimento e deploy em produção.
 
+## [0.2.0] - 2026-12-09
+
+### Adicionado
+- Landing page pública com simulador ilustrativo de custos e links de cadastro.
+
+### Modificado
+- Seletor de receitas do simulador com acabamento alinhado à identidade visual da página.
+
 ---
 
 ## [0.1.0] - 2026-08-23

@@ -53,6 +53,7 @@ O **Conta na Massa** resolve isso automaticamente através de **fichas técnicas
 - Catálogo compartilhado (`catalog_recipes`) populado por seed JSON curado (`CatalogRecipeSeeder`) com 30 receitas brasileiras, `vibe_tags` e medidas duplas.
 - Busca por título, categoria, ingrediente, tempo máximo e tags de vibe diretamente em `/catalog`, com cruzamento automático com a despensa e importação em 1 clique para ficha técnica.
 - Pipeline extensível via `php artisan catalog:sync` com suporte às principais fontes abertas (`local`, `remote-json`, `cooklang`, `wikilivros`, `afrodite`, `themealdb`) e `php artisan catalog:import-url` (Schema.org JSON-LD), com validação anti-SSRF e deduplicação idempotente por `content_hash`.
+- Quer apontar **outra URL ou formato customizado**? Consulte o guia completo de formatos, schemas e regras de segurança em [docs/RECIPE_CATALOG_SOURCES.md](docs/RECIPE_CATALOG_SOURCES.md).
 
 ```bash
 cd backend
@@ -233,6 +234,7 @@ npm run build
 ## 📚 Documentação
 
 - 📖 [Arquitetura e Decisões Técnicas (ADRs)](docs/ARCHITECTURE.md)
+- 📚 [Fontes de Receitas, URLs Customizadas e Padrões Suportados](docs/RECIPE_CATALOG_SOURCES.md)
 - 🔌 [Especificação da API RESTful](docs/API.md)
 - 🛡️ [Política de Segurança e Reporte](docs/SECURITY.md)
 - 🤝 [Guia de Contribuição](docs/CONTRIBUTING.md)

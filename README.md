@@ -43,11 +43,16 @@ O **Conta na Massa** resolve isso automaticamente através de **fichas técnicas
 - Armazenamento padronizado em unidades base no banco (`g`, `ml`, `un`) com conversão inteligente na interface (`kg`, `L`).
 - Cálculo automático do custo fracionado por grama, mililitro ou unidade.
 
-### 🥐 Fichas Técnicas de Receitas
-- Adição dinâmica de múltiplos insumos com quantidades precisas.
+### 🥐 Fichas Técnicas de Receitas & Medidas Caseiras
+- Adição dinâmica de múltiplos insumos com suporte a **medidas caseiras brasileiras** (`xícara`, `colher de sopa`, `colher de chá`, `lata`, `caixa`, `pacote`, `kg`, `L`) convertidas automaticamente para a unidade base (`g`, `ml`, `un`) com **exibição dupla** (`240 g (≈ 2 xícaras)`).
 - Cálculo automático de rendimento e custo de produção por porção.
-- Escalonador de fornadas interativo (multiplica receitas para 1x, 2x, 5x ou 10x instantaneamente).
+- Escalonador de fornadas interativo (multiplica receitas para 1x, 2x, 5x ou 10x instantaneamente, escalando tanto o peso quanto a medida caseira).
 - Visualização gráfica de proporções (Ingredientes vs Mão de Obra vs Custos Fixos vs Lucro Líquido).
+
+### 📚 Catálogo de Receitas & Sincronização (`catalog:sync`)
+- Catálogo compartilhado (`catalog_recipes`) populado por seed JSON curado (`CatalogRecipeSeeder`) com 30 receitas brasileiras, `vibe_tags` e medidas duplas.
+- Busca por título, categoria, ingrediente, tempo máximo e tags de vibe diretamente em `/catalog`, com cruzamento automático com a despensa e importação em 1 clique para ficha técnica.
+- Pipeline extensível via `php artisan catalog:sync` (fontes `local`, `remote-json`, `cooklang`, `wikilivros`) e `php artisan catalog:import-url` (Schema.org JSON-LD) com validação anti-SSRF e deduplicação por `content_hash`.
 
 ### 📊 Simulador de Canais de Venda
 - **Venda Direta / Balcão**: Lucro líquido integral.
@@ -59,8 +64,9 @@ O **Conta na Massa** resolve isso automaticamente através de **fichas técnicas
 ## 👨‍🍳 Modo Vibe — IA Culinária
 
 O Modo Vibe permite conversar em linguagem natural com o **Chef Vibe**, uma IA treinada para o segmento gastronômico que:
-- Registra ingredientes e receitas automaticamente no banco de dados.
-- Calcula custos de pratos descritos em texto.
+- Registra ingredientes e receitas automaticamente no banco de dados (aceitando medidas informais como *"2 xícaras"* ou *"meia lata"*).
+- Busca receitas no catálogo oficial por vibe, ingrediente ou tempo e exibe cards clicáveis para importação direta.
+- Calcula custos de pratos descritos em texto exibindo peso/volume e medida caseira.
 - Sugere preços justos de venda com base nas suas preferências.
 - **Memória de Perfil (30 Dias)**: Memoriza hábitos, especialidades e preferências culinárias do confeiteiro ao longo do tempo.
 
@@ -143,8 +149,9 @@ cp backend/.env.example backend/.env
 # 3. Suba todos os contêineres (PostgreSQL 16 + Laravel 13 & React 19 + Mailpit)
 docker compose up -d
 
-# 4. Execute as migrações
+# 4. Execute as migrações e popule o catálogo inicial
 docker compose exec backend php artisan migrate
+docker compose exec backend php artisan db:seed --class=CatalogRecipeSeeder
 ```
 
 Acesse:

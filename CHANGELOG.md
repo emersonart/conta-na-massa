@@ -10,6 +10,11 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 ## [Unreleased]
 
 ### Adicionado
+- Conversor de medidas caseiras brasileiras (`CulinaryMeasureConverter`) com parser de entrada informal (`"2 xícaras"`, `"meia lata"`) e exibição dupla (`g`/`ml` + medida caseira) na criação, edição, escalonamento (`1x..10x`) e Modo Vibe.
+- Endpoints `/api/v1/measures/units` e `/api/v1/measures/convert`.
+- Catálogo compartilhado de receitas (`catalog_recipes`) com seed JSON curado (`CatalogRecipeSeeder` com 30 receitas brasileiras), busca filtrada por vibe/ingrediente/tempo e importação em 1 clique (`/api/v1/catalog/recipes`).
+- Integração do catálogo ao Chef Vibe (`search_catalog_recipes`, `import_catalog_recipe` e `convert_culinary_measure`) com cards interativos no chat.
+- Pipeline de sincronização externa (`php artisan catalog:sync` e `php artisan catalog:import-url`) com adaptadores para JSON local/remoto, Cooklang (`.cook`), Wikilivros PT-BR (MediaWiki API) e Schema.org JSON-LD, protegido por `SafeUrlValidator` contra SSRF.
 - Estrutura inicial do projeto Full Stack Open Source (Laravel 13 + React 19 + PostgreSQL 16).
 - Camada de isolamento de dados com UUIDs, Laravel Policies e PostgreSQL Row-Level Security (RLS).
 - Módulo de autenticação segura via Laravel Sanctum (registro, login, logout, me).

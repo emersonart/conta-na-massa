@@ -28,6 +28,9 @@ Isso elimina complexidades de CORS em produção, dispensa proxy reverso adicion
 │   - Controllers: RESTful com FormRequests e API Resources   │
 │   - Services:                                               │
 │       • CostCalculatorService (Custos, Markup, Margens)     │
+│       • CulinaryMeasureConverter (Medidas Caseiras <-> Base)│
+│       • RecipeCatalogService (Busca, Cruzamento e Import)   │
+│       • CatalogSyncService (Sync de Fontes Externas)        │
 │       • AiChatService (Orquestrador de IA + Guardrails)     │
 │       • AiUserProfileService (Memória e Perfil de 30 dias)  │
 │       • AiProviderFactory (OpenAI, Anthropic, Gemini, etc.) │
@@ -65,6 +68,14 @@ Isso elimina complexidades de CORS em produção, dispensa proxy reverso adicion
 - **Contexto**: Manter frontend e backend desacoplados em código, mas fáceis de implantar e gerenciar sem duplicar portas públicas, proxies reversos (Nginx adicionais) ou lidar com problemas de CORS em desenvolvimento/produção.
 - **Decisão**: Hospedar a SPA React 19 em `backend/resources/js`, orquestrada pelo plugin oficial `@laravel/vite-plugin`. A rota web padrão do Laravel (`/{any}`) serve a casca Blade (`welcome.blade.php`), e o Vite gerencia os assets compilados em `public/build/`.
 - **Consequência**: Build unificado no Docker (`APP_BUILD_ASSETS=true`), ambiente local ágil com HMR instantâneo (`npm run dev`) e comunicação direta com `/api/v1` sob a mesma origem.
+
+### ADR 05: Catálogo Compartilhado, Medidas Caseiras Duplas e Pipeline de Sincronização
+- **Contexto**: Usuários e o Chef Vibe precisam buscar receitas inspiracionais por vibe/ingredientes e trabalhar com medidas caseiras brasileiras (`xícara`, `colher`, `lata`) sem perder a precisão matemática de custeio em `g`/`ml`/`un` nem misturar receitas públicas com fichas multi-tenant em `recipes`.
+- **Decisão**:
+  1. Manter `catalog_recipes` como tabela global de referência (somente leitura na API do usuário), cruzada com a despensa do usuário autenticado via `RecipeCatalogService` e exposta ao Chef Vibe via tools (`search_catalog_recipes`, `import_catalog_recipe`).
+  2. Armazenar `display_quantity`/`display_unit` opcionais em `recipe_ingredients` mantendo `quantity` sempre em unidade base, com conversão e exibição dupla via `CulinaryMeasureConverter`.
+  3. Desacoplar fontes externas atrás de `RecipeSourceInterface` (`LocalJsonSource`, `RemoteJsonSource`, `CooklangSource`, `WikilivrosSource`, `SchemaOrgJsonLdSource`), validadas por `SafeUrlValidator` (anti-SSRF) e sincronizadas de forma idempotente por `content_hash` via `php artisan catalog:sync`.
+- **Consequência**: Fonte única de verdade para plataforma e IA, compatível tanto com PostgreSQL 16 quanto com SQLite em memória nos testes automatizados.
 
 ---
 

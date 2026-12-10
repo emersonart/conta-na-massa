@@ -210,3 +210,50 @@ Envia mensagem para o assistente culinário especialista.
     "user_profile_summary": "Especialista em bolos caseiros e confeitaria artesanal"
   }
   ```
+
+---
+
+## 6. Medidas Caseiras & Conversão (`/api/v1/measures`)
+
+### `GET /api/v1/measures/units`
+Retorna a lista de unidades base e caseiras compatíveis agrupadas por unidade base (`g`, `ml`, `un`).
+
+### `POST /api/v1/measures/convert`
+Converte medidas formais ou informais para a unidade base com exibição dupla.
+- **Request Body**:
+  ```json
+  {
+    "ingredient_name": "Farinha de Trigo",
+    "target_base_unit": "g",
+    "informal_text": "2 xícaras"
+  }
+  ```
+- **Response `200 OK`**:
+  ```json
+  {
+    "data": {
+      "base_quantity": 240,
+      "base_unit": "g",
+      "display_quantity": 2,
+      "display_unit": "xicara",
+      "is_approximate": true,
+      "base_display": "240 g",
+      "household_display": "2 xícaras",
+      "dual_display": "240 g (2 xícaras)"
+    }
+  }
+  ```
+
+---
+
+## 7. Catálogo Compartilhado de Receitas (`/api/v1/catalog`)
+
+### `GET /api/v1/catalog/recipes`
+Busca paginada no catálogo oficial com facetas (`categories`, `vibe_tags`).
+- **Query Params**: `q`, `category`, `tags` (CSV), `ingredient`, `max_prep_minutes`, `difficulty`, `cost_tier`, `page`, `per_page`.
+
+### `GET /api/v1/catalog/recipes/{id}`
+Retorna os detalhes da receita do catálogo junto com `pantry_preview` cruzado com a despensa do usuário autenticado.
+
+### `POST /api/v1/catalog/recipes/{id}/import`
+Importa a receita do catálogo para as fichas técnicas do usuário (`recipes`), reaproveitando insumos existentes na despensa e criando apenas os faltantes (`201 Created`).

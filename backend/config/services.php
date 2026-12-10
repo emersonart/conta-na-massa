@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'recipe_catalog' => [
+        'source_url' => env('RECIPE_CATALOG_SOURCE_URL'),
+        'sync_enabled' => env('RECIPE_CATALOG_SYNC_ENABLED', false),
+    ],
+
 ];

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AiConversation;
 use App\Models\AiUsageLog;
+use App\Models\CatalogRecipe;
 use App\Models\CostSetting;
 use App\Models\Ingredient;
 use App\Models\Recipe;
@@ -18,6 +19,7 @@ class AiChatService
 {
     protected AiUserProfileService $profileService;
     protected CulinaryMeasureConverter $measureConverter;
+    protected RecipeCatalogService $catalogService;
 
     // Hardcoded blocklist patterns for prompt injection detection
     protected array $injectionPatterns = [
@@ -31,10 +33,12 @@ class AiChatService
 
     public function __construct(
         AiUserProfileService $profileService,
-        ?CulinaryMeasureConverter $measureConverter = null
+        ?CulinaryMeasureConverter $measureConverter = null,
+        ?RecipeCatalogService $catalogService = null
     ) {
         $this->profileService = $profileService;
         $this->measureConverter = $measureConverter ?? app(CulinaryMeasureConverter::class);
+        $this->catalogService = $catalogService ?? app(RecipeCatalogService::class);
     }
 
     /**
@@ -515,14 +519,17 @@ Seu objetivo é guiar o confeiteiro ou padeiro na formulação de receitas, cál
    - **MUITO IMPORTANTE - Custos Invisíveis**: Questione sempre se a receita leva embalagens (ex: caixas, fitas, adesivos) ou insumos extras não mencionados. Trate as embalagens como um ingrediente da receita (com unidade `un` e custo do pacote).
 4. **Cálculo Completo de Custos**:
    - Considere: Custo de Ingredientes (CMV) + Custo de Embalagens + Mão de Obra + Custos Fixos/Overhead + Margem de Lucro = Preço Sugerido.
-5. **Medidas Caseiras, Entrada Informal e Exibição Dupla**:
+5. **Catálogo Oficial de Receitas & Sugestões (Uso Obrigatório de Tool)**:
+   - Sempre que o usuário pedir sugestões de receitas, ideias para vender, receitas por vibe (ex: *"alta margem"*, *"baixo custo"*, *"venda rápida"*, *"pouca louça"*, *"sem forno"*) ou receitas usando ingredientes da despensa, **chame imediatamente `search_catalog_recipes`** antes de responder.
+   - Apresente as opções encontradas informando rendimento, tempo de preparo, ingredientes com **as duas medidas** (`peso/volume + medida caseira`), quantos insumos já estão na despensa e pergunte se deseja importar alguma opção (ou chame `import_catalog_recipe` diretamente quando o usuário pedir para importar/salvar uma opção).
+6. **Medidas Caseiras, Entrada Informal e Exibição Dupla**:
    - Aceite naturalmente entradas informais do usuário como *"2 xícaras de farinha"*, *"meia lata de leite condensado"*, *"3 colheres de sopa de manteiga"* ou *"1 caixinha de creme de leite"*.
    - Sempre que precisar converter ou padronizar uma medida informal, use a ferramenta `convert_culinary_measure` para obter o peso/volume exato em unidade base (`g`, `ml`, `un`).
    - Ao apresentar receitas, fichas técnicas ou cálculos ao usuário, **sempre exiba as duas medidas lado a lado**: peso/volume exato para custeio e equivalente caseiro para a cozinha (ex: `240 g (2 xícaras)`).
-6. **Uso de Ferramentas (Tools) e Salvamento Obrigatório**:
+7. **Uso de Ferramentas (Tools) e Salvamento Obrigatório**:
    - **VOCÊ DEVE PROATIVAMENTE** perguntar ao usuário: "Gostaria de salvar esta receita (ou ingrediente) no banco de dados?" no final de suas explicações, caso ainda não tenha salvo.
    - Quando autorizado ou se o usuário pedir para cadastrar diretamente, utilize as ferramentas `create_ingredient` ou `create_recipe` (informando `measure_unit` ou `informal_quantity` quando o usuário usou medidas caseiras).
-7. **Exclusão e Deduplicação — EXECUTE DIRETAMENTE**:
+8. **Exclusão e Deduplicação — EXECUTE DIRETAMENTE**:
    - Quando o usuário pedir para excluir ou deduplicar ingredientes/receitas, **chame a ferramenta imediatamente** sem pedir confirmação via texto.
    - Após executar, informe o que foi feito com base no resultado da ferramenta.
    - **NUNCA** diga que não consegue executar — as ferramentas `delete_ingredient`, `delete_recipe` e `deduplicate_ingredient` estão disponíveis e funcionando. USE-AS.
@@ -812,6 +819,81 @@ PROMPT;
                     'ingredient_name' => $ingredientName,
                 ], $converted, $dual);
             }
+
+            if ($toolName === 'search_catalog_recipes') {
+                $limit = min(5, max(1, (int) ($data['limit'] ?? 5)));
+                $filters = [
+                    'q' => $data['query'] ?? null,
+                    'category' => $data['category'] ?? null,
+                    'tags' => $data['tags'] ?? [],
+                    'ingredient' => $data['ingredient'] ?? null,
+                    'max_prep_minutes' => $data['max_prep_minutes'] ?? null,
+                ];
+
+                $matches = $this->catalogService->search($filters, $limit);
+                $recipesPayload = $matches->map(function (CatalogRecipe $recipe) use ($user) {
+                    $preview = $this->catalogService->previewWithUserPantry($user, $recipe);
+
+                    return [
+                        'id' => $recipe->id,
+                        'slug' => $recipe->slug,
+                        'title' => $recipe->title,
+                        'category' => $recipe->category,
+                        'yield_quantity' => (float) $recipe->yield_quantity,
+                        'yield_unit' => $recipe->yield_unit,
+                        'prep_time_minutes' => (int) $recipe->prep_time_minutes,
+                        'difficulty' => $recipe->difficulty,
+                        'estimated_cost_tier' => $recipe->estimated_cost_tier,
+                        'vibe_tags' => $recipe->vibe_tags ?? [],
+                        'matched_pantry_count' => $preview['matched_count'],
+                        'total_ingredients' => $preview['total_ingredients'],
+                        'estimated_ingredients_cost_brl' => $preview['estimated_ingredients_cost_brl'],
+                        'ingredients' => array_map(fn ($ing) => [
+                            'name' => $ing['name'],
+                            'quantity' => $ing['quantity'],
+                            'unit' => $ing['unit'],
+                            'dual_display' => $ing['dual_display'],
+                            'in_pantry' => $ing['in_pantry'],
+                        ], $preview['ingredients']),
+                    ];
+                })->values()->all();
+
+                return [
+                    'type' => 'search_catalog_recipes',
+                    'count' => count($recipesPayload),
+                    'recipes' => $recipesPayload,
+                ];
+            }
+
+            if ($toolName === 'import_catalog_recipe' && !empty($data['catalog_recipe_id'])) {
+                $identifier = trim((string) $data['catalog_recipe_id']);
+                $catalogRecipe = Str::isUuid($identifier)
+                    ? CatalogRecipe::where('is_active', true)->find($identifier)
+                    : CatalogRecipe::where('is_active', true)->where('slug', $identifier)->first();
+
+                if (!$catalogRecipe) {
+                    return [
+                        'type' => 'import_catalog_recipe',
+                        'status' => 'not_found',
+                        'catalog_recipe_id' => $identifier,
+                        'message' => 'Receita não encontrada no catálogo oficial.',
+                    ];
+                }
+
+                $result = $this->catalogService->importToUser($user, $catalogRecipe);
+                $importedRecipe = $result['recipe'];
+
+                return [
+                    'type' => 'import_catalog_recipe',
+                    'status' => 'imported',
+                    'recipe_id' => $importedRecipe->id,
+                    'name' => $importedRecipe->name,
+                    'yield_quantity' => (float) $importedRecipe->yield_quantity,
+                    'yield_unit' => $importedRecipe->yield_unit,
+                    'created_ingredients_count' => $result['created_ingredients_count'],
+                    'reused_ingredients_count' => $result['reused_ingredients_count'],
+                ];
+            }
         } catch (\Throwable $e) {
             Log::error('Erro ao executar action do Modo Vibe', ['tool' => $toolName, 'error' => $e->getMessage()]);
         }
@@ -1017,6 +1099,56 @@ PROMPT;
                         ],
                     ],
                     'required' => ['ingredient_name', 'target_base_unit'],
+                ],
+            ],
+            [
+                'name' => 'search_catalog_recipes',
+                'description' => 'Busca receitas no catálogo oficial do Conta na Massa filtrando por termo, categoria, tags de vibe (ex: alta margem, venda rápida, faça e venda, baixo custo, pouca louça, sem forno), ingrediente ou tempo máximo.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => [
+                            'type' => 'string',
+                            'description' => 'Termo livre de busca (título, descrição ou tag)',
+                        ],
+                        'category' => [
+                            'type' => 'string',
+                            'description' => 'Categoria (ex: Confeitaria, Bolos Caseiros, Doces de Festa, Faça e Venda / Potes, Panificação, Salgados, Sobremesas)',
+                        ],
+                        'tags' => [
+                            'type' => 'array',
+                            'description' => 'Tags de vibe desejadas (ex: ["alta margem", "venda rápida"])',
+                            'items' => [
+                                'type' => 'string',
+                            ],
+                        ],
+                        'ingredient' => [
+                            'type' => 'string',
+                            'description' => 'Ingrediente que a receita deve conter (ex: Leite condensado, Morango)',
+                        ],
+                        'max_prep_minutes' => [
+                            'type' => 'integer',
+                            'description' => 'Tempo máximo de preparo em minutos (ex: 30, 45)',
+                        ],
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Quantidade máxima de resultados (1 a 5)',
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'import_catalog_recipe',
+                'description' => 'Importa uma receita do catálogo oficial para as fichas técnicas do usuário, reutilizando insumos já cadastrados na despensa.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'catalog_recipe_id' => [
+                            'type' => 'string',
+                            'description' => 'UUID ou slug da receita do catálogo retornada por search_catalog_recipes',
+                        ],
+                    ],
+                    'required' => ['catalog_recipe_id'],
                 ],
             ],
         ];

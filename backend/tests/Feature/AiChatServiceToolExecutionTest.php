@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\CatalogRecipe;
+use App\Models\Ingredient;
 use App\Models\User;
 use App\Services\AiChatService;
 use App\Services\AiUserProfileService;
+use Database\Seeders\CatalogRecipeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -123,6 +126,94 @@ class AiChatServiceToolExecutionTest extends TestCase
             'quantity' => 240.0,
             'display_quantity' => 2.0,
             'display_unit' => 'xicara',
+        ]);
+    }
+
+    public function test_vibe_can_search_and_import_catalog_recipes_with_pantry_matching(): void
+    {
+        $this->seed(CatalogRecipeSeeder::class);
+
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        Ingredient::create([
+            'user_id' => $otherUser->id,
+            'name' => 'Creme de leite',
+            'unit' => 'g',
+            'package_quantity' => 200,
+            'package_cost_brl' => 50.00,
+        ]);
+
+        $leiteCondensado = Ingredient::create([
+            'user_id' => $user->id,
+            'name' => 'Leite condensado',
+            'unit' => 'g',
+            'package_quantity' => 395,
+            'package_cost_brl' => 6.50,
+        ]);
+
+        $service = new AiChatService(new AiUserProfileService());
+        $reflection = new ReflectionMethod($service, 'executeToolCallsStream');
+
+        $searchBatch = $reflection->invoke($service, $user, 'session-catalog-search', [
+            [
+                'id' => 'call_search',
+                'name' => 'search_catalog_recipes',
+                'arguments' => [
+                    'tags' => ['alta margem'],
+                    'ingredient' => 'Leite condensado',
+                    'limit' => 3,
+                ],
+            ],
+        ]);
+
+        $this->assertCount(1, $searchBatch['executed']);
+        $searchResult = $searchBatch['executed'][0];
+        $this->assertEquals('search_catalog_recipes', $searchResult['type']);
+        $this->assertGreaterThan(0, $searchResult['count']);
+
+        $first = $searchResult['recipes'][0];
+        $this->assertGreaterThanOrEqual(1, $first['matched_pantry_count']);
+        $this->assertArrayHasKey('dual_display', $first['ingredients'][0]);
+
+        // Test import by UUID and by slug
+        $catalogBySlug = CatalogRecipe::where('slug', 'palha-italiana-classica')->firstOrFail();
+
+        $importBatch = $reflection->invoke($service, $user, 'session-catalog-import', [
+            [
+                'id' => 'call_import_uuid',
+                'name' => 'import_catalog_recipe',
+                'arguments' => [
+                    'catalog_recipe_id' => $first['id'],
+                ],
+            ],
+            [
+                'id' => 'call_import_slug',
+                'name' => 'import_catalog_recipe',
+                'arguments' => [
+                    'catalog_recipe_id' => $catalogBySlug->slug,
+                ],
+            ],
+        ]);
+
+        $this->assertCount(2, $importBatch['executed']);
+        $this->assertEquals('imported', $importBatch['executed'][0]['status']);
+        $this->assertEquals('imported', $importBatch['executed'][1]['status']);
+        $this->assertEquals('Palha Italiana Clássica', $importBatch['executed'][1]['name']);
+        $this->assertGreaterThanOrEqual(1, $importBatch['executed'][1]['reused_ingredients_count']);
+
+        $this->assertDatabaseHas('recipe_ingredients', [
+            'recipe_id' => $importBatch['executed'][1]['recipe_id'],
+            'ingredient_id' => $leiteCondensado->id,
+        ]);
+
+        $this->assertDatabaseHas('recipes', [
+            'user_id' => $user->id,
+            'name' => 'Palha Italiana Clássica',
+        ]);
+        $this->assertDatabaseMissing('recipes', [
+            'user_id' => $otherUser->id,
+            'name' => 'Palha Italiana Clássica',
         ]);
     }
 }

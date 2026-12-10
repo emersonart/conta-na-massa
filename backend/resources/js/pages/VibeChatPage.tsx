@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useAiStore } from '../stores/aiStore';
+import { useCatalogStore } from '../stores/catalogStore';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
 import {
   Send,
   Trash2,
@@ -14,6 +17,9 @@ import {
   MessageSquare,
   ChefHat,
   X,
+  Clock,
+  ArrowRight,
+  PlusCircle,
 } from 'lucide-react';
 
 export const VibeChatPage: React.FC = () => {
@@ -31,9 +37,22 @@ export const VibeChatPage: React.FC = () => {
     fetchStats,
   } = useAiStore();
 
+  const navigate = useNavigate();
   const [inputMessage, setInputMessage] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [importingCatalogId, setImportingCatalogId] = useState<string | null>(null);
+  const [importedByCatalogId, setImportedByCatalogId] = useState<Record<string, string>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const handleQuickImportCatalog = async (catalogRecipeId: string) => {
+    if (importingCatalogId) return;
+    setImportingCatalogId(catalogRecipeId);
+    const res = await useCatalogStore.getState().importCatalogRecipe(catalogRecipeId);
+    setImportingCatalogId(null);
+    if (res?.recipe?.id) {
+      setImportedByCatalogId((prev) => ({ ...prev, [catalogRecipeId]: res.recipe.id }));
+    }
+  };
 
   useEffect(() => {
     fetchSessions();
@@ -61,9 +80,9 @@ export const VibeChatPage: React.FC = () => {
   };
 
   const promptChips = [
+    { title: 'Sugerir Receita Lucrativa', text: 'Me sugira 3 doces fáceis de alta margem e venda rápida para fazer hoje.' },
     { title: 'Cadastrar Insumos', text: 'Comprei 1kg de Leite Ninho por R$ 38,50 e 1L de leite integral por R$ 5,20. Cadastre na minha despensa.' },
     { title: 'Criar Ficha Técnica', text: 'Quero cadastrar um Bolo de Cenoura: 300g de farinha, 200g de açúcar, 3 ovos. Rende 12 fatias e leva 45 minutos.' },
-    { title: 'Custos Indiretos', text: 'Como calcular os custos de gás e energia elétrica na minha produção para não ter prejuízo?' },
     { title: 'Margem Delivery vs Balcão', text: 'Qual a margem de lucro recomendada para doces e bolos no balcão comparado ao delivery?' },
   ];
 
@@ -257,6 +276,137 @@ export const VibeChatPage: React.FC = () => {
                     {msg.actions_executed && msg.actions_executed.length > 0 && (
                       <div className="mb-3 space-y-1.5 border-b border-[#E5DDD0]/70 pb-2.5">
                         {msg.actions_executed.map((action, aIdx) => {
+                          if (action.type === 'search_catalog_recipes') {
+                            const foundRecipes = Array.isArray(action.recipes) ? action.recipes : [];
+                            if (foundRecipes.length === 0) {
+                              return (
+                                <div
+                                  key={aIdx}
+                                  className="flex items-center gap-2 p-2 rounded-xl border text-xs font-medium bg-amber-50 border-amber-200 text-amber-800"
+                                >
+                                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                                  <span>Nenhuma receita encontrada no catálogo para os filtros informados.</span>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div key={aIdx} className="space-y-2">
+                                <div className="text-[11px] font-bold text-[#2D6A4F] uppercase tracking-wider font-heading">
+                                  Sugestões do Catálogo ({foundRecipes.length})
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {foundRecipes.map((catRecipe: any) => {
+                                    const importedId = importedByCatalogId[catRecipe.id];
+                                    const isImportingThis = importingCatalogId === catRecipe.id;
+                                    return (
+                                      <div
+                                        key={catRecipe.id}
+                                        className="p-3 rounded-xl bg-[#FDFBF7] border border-[#E5DDD0] space-y-2 flex flex-col justify-between"
+                                      >
+                                        <div className="space-y-1.5">
+                                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#495057]">
+                                            <span className="font-semibold text-[#E85D04] truncate">
+                                              {catRecipe.category}
+                                            </span>
+                                            <span className="flex items-center gap-0.5 shrink-0 tabular-nums">
+                                              <Clock className="w-3 h-3" /> {catRecipe.prep_time_minutes} min
+                                            </span>
+                                          </div>
+                                          <h4 className="font-bold text-xs sm:text-sm text-[#212529] font-heading leading-snug">
+                                            {catRecipe.title}
+                                          </h4>
+                                          <p className="text-[11px] text-[#495057] tabular-nums">
+                                            Rende {catRecipe.yield_quantity} {catRecipe.yield_unit} •{' '}
+                                            <strong className="text-[#2D6A4F]">
+                                              {catRecipe.matched_pantry_count}/{catRecipe.total_ingredients} na despensa
+                                            </strong>
+                                          </p>
+                                          {Array.isArray(catRecipe.vibe_tags) && catRecipe.vibe_tags.length > 0 && (
+                                            <div className="flex flex-wrap gap-1">
+                                              {catRecipe.vibe_tags.slice(0, 3).map((tag: string) => (
+                                                <Badge key={tag} variant="neutral" size="sm">
+                                                  {tag}
+                                                </Badge>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                        <div className="pt-1">
+                                          {importedId ? (
+                                            <Button
+                                              type="button"
+                                              variant="secondary"
+                                              size="sm"
+                                              className="w-full justify-center text-xs"
+                                              onClick={() => navigate(`/recipes/${importedId}`)}
+                                              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                                            >
+                                              Abrir Ficha
+                                            </Button>
+                                          ) : (
+                                            <Button
+                                              type="button"
+                                              variant="primary"
+                                              size="sm"
+                                              isLoading={isImportingThis}
+                                              className="w-full justify-center text-xs"
+                                              onClick={() => handleQuickImportCatalog(catRecipe.id)}
+                                              leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
+                                            >
+                                              Importar Ficha
+                                            </Button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (action.type === 'import_catalog_recipe') {
+                            return (
+                              <div
+                                key={aIdx}
+                                className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border text-xs font-medium ${
+                                  action.status === 'imported'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2
+                                    className={`w-4 h-4 shrink-0 ${
+                                      action.status === 'imported' ? 'text-emerald-600' : 'text-amber-500'
+                                    }`}
+                                  />
+                                  <span>
+                                    {action.status === 'imported' ? (
+                                      <>
+                                        Receita importada: <strong>{action.name}</strong> ({action.reused_ingredients_count} insumo(s) da despensa, {action.created_ingredients_count} novo(s))
+                                      </>
+                                    ) : (
+                                      <>Receita do catálogo não encontrada.</>
+                                    )}
+                                  </span>
+                                </div>
+                                {action.status === 'imported' && action.recipe_id && (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => navigate(`/recipes/${action.recipe_id}`)}
+                                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                                  >
+                                    Abrir Ficha Técnica
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          }
+
                           const isDelete = action.type === 'delete_ingredient' || action.type === 'delete_recipe';
                           const isDedupe = action.type === 'deduplicate_ingredient';
                           const isNotFound = action.status === 'not_found';

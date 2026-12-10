@@ -20,6 +20,11 @@ import {
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { Recipe } from '../types';
+import {
+  UNIT_OPTIONS_BY_BASE,
+  convertToBaseUnit,
+  formatBaseDisplay,
+} from '../utils/culinaryMeasures';
 
 export const RecipesPage: React.FC = () => {
   const navigate = useNavigate();
@@ -51,8 +56,8 @@ export const RecipesPage: React.FC = () => {
   const [yieldUnit, setYieldUnit] = useState('porções');
   const [prepTimeMinutes, setPrepTimeMinutes] = useState('60');
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<Array<{ ingredient_id: string; quantity: string }>>([
-    { ingredient_id: '', quantity: '' },
+  const [items, setItems] = useState<Array<{ ingredient_id: string; quantity: string; measure_unit: string }>>([
+    { ingredient_id: '', quantity: '', measure_unit: 'g' },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -72,8 +77,8 @@ export const RecipesPage: React.FC = () => {
     setNotes('');
     setItems(
       ingredients.length > 0
-        ? [{ ingredient_id: ingredients[0].id, quantity: '100' }]
-        : [{ ingredient_id: '', quantity: '' }]
+        ? [{ ingredient_id: ingredients[0].id, quantity: '100', measure_unit: ingredients[0].unit }]
+        : [{ ingredient_id: '', quantity: '', measure_unit: 'g' }]
     );
     setFormError(null);
     setIsModalOpen(true);
@@ -91,13 +96,18 @@ export const RecipesPage: React.FC = () => {
 
     if (recipe.items && recipe.items.length > 0) {
       setItems(
-        recipe.items.map((it) => ({
-          ingredient_id: it.ingredient_id,
-          quantity: it.quantity.toString(),
-        }))
+        recipe.items.map((it) => {
+          const ingUnit = it.unit || ingredients.find((i) => i.id === it.ingredient_id)?.unit || 'g';
+          const hasDisplay = it.display_quantity && it.display_unit && it.display_unit !== ingUnit;
+          return {
+            ingredient_id: it.ingredient_id,
+            quantity: hasDisplay ? String(it.display_quantity) : it.quantity.toString(),
+            measure_unit: hasDisplay ? String(it.display_unit) : ingUnit,
+          };
+        })
       );
     } else {
-      setItems([{ ingredient_id: '', quantity: '' }]);
+      setItems([{ ingredient_id: '', quantity: '', measure_unit: 'g' }]);
     }
 
     setFormError(null);
@@ -106,17 +116,23 @@ export const RecipesPage: React.FC = () => {
   };
 
   const handleAddItem = () => {
-    const firstIngId = ingredients[0]?.id || '';
-    setItems([...items, { ingredient_id: firstIngId, quantity: '' }]);
+    const firstIng = ingredients[0];
+    setItems([...items, { ingredient_id: firstIng?.id || '', quantity: '', measure_unit: firstIng?.unit || 'g' }]);
   };
 
   const handleRemoveItem = (index: number) => {
     setItems(items.filter((_, i) => i !== index));
   };
 
-  const handleItemChange = (index: number, field: 'ingredient_id' | 'quantity', value: string) => {
+  const handleItemChange = (index: number, field: 'ingredient_id' | 'quantity' | 'measure_unit', value: string) => {
     const updated = [...items];
     updated[index][field] = value;
+    if (field === 'ingredient_id') {
+      const selected = ingredients.find((i) => i.id === value);
+      if (selected) {
+        updated[index].measure_unit = selected.unit;
+      }
+    }
     setItems(updated);
   };
 
@@ -126,10 +142,20 @@ export const RecipesPage: React.FC = () => {
 
     const validItems = items
       .filter((it) => it.ingredient_id && parseFloat(it.quantity) > 0)
-      .map((it) => ({
-        ingredient_id: it.ingredient_id,
-        quantity: parseFloat(it.quantity),
-      }));
+      .map((it) => {
+        const ing = ingredients.find((i) => i.id === it.ingredient_id);
+        const rawQty = parseFloat(it.quantity);
+        const targetBase = ing?.unit || 'g';
+        const measureUnit = it.measure_unit || targetBase;
+        const { baseQuantity } = convertToBaseUnit(rawQty, measureUnit, ing?.name || '', targetBase);
+
+        return {
+          ingredient_id: it.ingredient_id,
+          quantity: baseQuantity,
+          display_quantity: measureUnit !== targetBase ? rawQty : null,
+          display_unit: measureUnit !== targetBase ? measureUnit : null,
+        };
+      });
 
     if (validItems.length === 0) {
       setFormError('Adicione pelo menos 1 ingrediente com quantidade válida.');
@@ -172,7 +198,8 @@ export const RecipesPage: React.FC = () => {
     const ing = ingredients.find((i) => i.id === it.ingredient_id);
     const qty = parseFloat(it.quantity) || 0;
     if (ing && qty > 0) {
-      return sum + qty * ing.cost_per_unit_brl;
+      const { baseQuantity } = convertToBaseUnit(qty, it.measure_unit || ing.unit, ing.name, ing.unit);
+      return sum + baseQuantity * ing.cost_per_unit_brl;
     }
     return sum;
   }, 0);
@@ -545,19 +572,26 @@ export const RecipesPage: React.FC = () => {
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {items.map((item, index) => {
                   const selectedIng = ingredients.find((i) => i.id === item.ingredient_id);
-                  const itemUnit = selectedIng?.unit || 'g';
+                  const itemBaseUnit = selectedIng?.unit || 'g';
+                  const unitOptions = UNIT_OPTIONS_BY_BASE[itemBaseUnit];
+                  const activeMeasureUnit = unitOptions.some((u) => u.value === item.measure_unit)
+                    ? item.measure_unit
+                    : itemBaseUnit;
                   const itemQty = parseFloat(item.quantity) || 0;
-                  const itemCost = selectedIng ? itemQty * selectedIng.cost_per_unit_brl : 0;
+                  const { baseQuantity, isApproximate } = selectedIng
+                    ? convertToBaseUnit(itemQty, activeMeasureUnit, selectedIng.name, itemBaseUnit)
+                    : { baseQuantity: itemQty, isApproximate: false };
+                  const itemCost = selectedIng ? baseQuantity * selectedIng.cost_per_unit_brl : 0;
 
                   return (
                     <div
                       key={index}
-                      className="flex items-center gap-2 p-2 rounded-xl bg-[#FDFBF7] border border-[#E5DDD0]"
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 rounded-xl bg-[#FDFBF7] border border-[#E5DDD0]"
                     >
                       <select
                         value={item.ingredient_id}
                         onChange={(e) => handleItemChange(index, 'ingredient_id', e.target.value)}
-                        className="flex-1 min-h-[40px] rounded-lg border border-[#E5DDD0] bg-white px-2.5 py-1 text-xs sm:text-sm text-[#212529] focus:border-[#E85D04] focus:outline-none cursor-pointer"
+                        className="flex-1 min-w-[160px] min-h-[40px] rounded-lg border border-[#E5DDD0] bg-white px-2.5 py-1 text-xs sm:text-sm text-[#212529] focus:border-[#E85D04] focus:outline-none cursor-pointer"
                       >
                         <option value="">Selecione o insumo...</option>
                         {ingredients.map((ing) => (
@@ -567,7 +601,7 @@ export const RecipesPage: React.FC = () => {
                         ))}
                       </select>
 
-                      <div className="w-28 relative">
+                      <div className="w-24">
                         <input
                           type="number"
                           step="any"
@@ -575,11 +609,28 @@ export const RecipesPage: React.FC = () => {
                           inputMode="decimal"
                           value={item.quantity}
                           onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                          className="w-full min-h-[40px] rounded-lg border border-[#E5DDD0] bg-white px-2.5 py-1 pr-8 text-xs sm:text-sm text-[#212529] focus:border-[#E85D04] focus:outline-none tabular-nums"
+                          className="w-full min-h-[40px] rounded-lg border border-[#E5DDD0] bg-white px-2.5 py-1 text-xs sm:text-sm text-[#212529] focus:border-[#E85D04] focus:outline-none tabular-nums"
                         />
-                        <span className="absolute right-2.5 top-2.5 text-xs text-[#495057] select-none">
-                          {itemUnit}
-                        </span>
+                      </div>
+
+                      <div className="w-32">
+                        <select
+                          value={activeMeasureUnit}
+                          onChange={(e) => handleItemChange(index, 'measure_unit', e.target.value)}
+                          className="w-full min-h-[40px] rounded-lg border border-[#E5DDD0] bg-white px-2 py-1 text-xs text-[#212529] focus:border-[#E85D04] focus:outline-none cursor-pointer"
+                          aria-label="Unidade de medida"
+                        >
+                          {unitOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedIng && activeMeasureUnit !== itemBaseUnit && itemQty > 0 && (
+                          <span className="block text-[10px] text-[#495057] tabular-nums mt-0.5 pl-0.5">
+                            {isApproximate ? '≈ ' : '= '}{formatBaseDisplay(baseQuantity, itemBaseUnit)}
+                          </span>
+                        )}
                       </div>
 
                       <span className="w-20 text-right text-xs font-bold text-[#2D6A4F] tabular-nums hidden sm:block">

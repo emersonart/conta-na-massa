@@ -7,6 +7,12 @@ use App\Models\Recipe;
 
 class CostCalculatorService
 {
+    public function __construct(
+        protected ?CulinaryMeasureConverter $measureConverter = null
+    ) {
+        $this->measureConverter = $measureConverter ?? app(CulinaryMeasureConverter::class);
+    }
+
     /**
      * Calculate all cost and pricing metrics for a given recipe.
      *
@@ -30,12 +36,27 @@ class CostCalculatorService
                 $subtotal = $quantity * $unitCost;
                 $ingredientsCost += $subtotal;
 
+                $displayQty = $item->display_quantity !== null ? (float) $item->display_quantity : null;
+                $displayUnit = $item->display_unit;
+                $dual = $this->measureConverter->formatDualDisplay(
+                    $quantity,
+                    $ingredient->unit,
+                    $ingredient->name,
+                    $displayQty,
+                    $displayUnit
+                );
+
                 $breakdownItems[] = [
                     'id' => $item->id,
                     'ingredient_id' => $ingredient->id,
                     'name' => $ingredient->name,
                     'unit' => $ingredient->unit,
                     'quantity' => $quantity,
+                    'display_quantity' => $displayQty,
+                    'display_unit' => $displayUnit,
+                    'base_display' => $dual['base_display'],
+                    'household_display' => $dual['household_display'],
+                    'dual_display' => $dual['dual_display'],
                     'cost_per_unit_brl' => $unitCost,
                     'subtotal_brl' => round($subtotal, 2),
                 ];

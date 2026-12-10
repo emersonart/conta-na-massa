@@ -325,6 +325,15 @@ export const VibeChatPage: React.FC = () => {
                                     )}
                                   </>
                                 )}
+                                {action.type === 'convert_culinary_measure' && (
+                                  <>
+                                    {action.status === 'converted' ? (
+                                      <>Medida convertida ({action.ingredient_name}): <strong>{action.dual_display}</strong></>
+                                    ) : (
+                                      <>Conversão de medida ({action.ingredient_name}): não foi possível interpretar</>
+                                    )}
+                                  </>
+                                )}
                               </span>
                             </div>
                           );

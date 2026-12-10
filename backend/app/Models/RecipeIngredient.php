@@ -15,12 +15,15 @@ class RecipeIngredient extends Model
         'recipe_id',
         'ingredient_id',
         'quantity',
+        'display_quantity',
+        'display_unit',
     ];
 
     protected function casts(): array
     {
         return [
             'quantity' => 'decimal:4',
+            'display_quantity' => 'decimal:2',
         ];
     }
 

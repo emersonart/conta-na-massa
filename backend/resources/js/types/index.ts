@@ -25,6 +25,11 @@ export interface RecipeItem {
   name?: string;
   unit?: UnitType;
   quantity: number;
+  display_quantity?: number | null;
+  display_unit?: string | null;
+  base_display?: string;
+  household_display?: string | null;
+  dual_display?: string;
   cost_per_unit_brl?: number;
   subtotal_cost_brl?: number;
 }
@@ -54,8 +59,13 @@ export interface FinancialBreakdown {
     id?: string;
     ingredient_id: string;
     name: string;
-    unit: string;
+    unit: UnitType;
     quantity: number;
+    display_quantity?: number | null;
+    display_unit?: string | null;
+    base_display?: string;
+    household_display?: string | null;
+    dual_display?: string;
     cost_per_unit_brl: number;
     subtotal_brl: number;
   }>;

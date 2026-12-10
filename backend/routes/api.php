@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CostSettingsController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\IngredientController;
+use App\Http\Controllers\Api\MeasureController;
 use App\Http\Controllers\Api\RecipeController;
 use Illuminate\Support\Facades\Route;
 
@@ -51,6 +52,10 @@ Route::middleware(['auth:sanctum', 'sentry.user'])->group(function () {
 
     // Recipes CRUD
     Route::apiResource('recipes', RecipeController::class);
+
+    // Culinary Measures & Dual Conversion
+    Route::get('/measures/units', [MeasureController::class, 'units']);
+    Route::post('/measures/convert', [MeasureController::class, 'convert']);
 
     // Cost Settings & Pricing Configuration
     Route::get('/cost-settings', [CostSettingsController::class, 'show']);

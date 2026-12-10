@@ -8,6 +8,8 @@ use App\Http\Requests\UpdateRecipeRequest;
 use App\Http\Resources\RecipeResource;
 use App\Models\Recipe;
 use App\Models\RecipeIngredient;
+use App\Models\User;
+use App\Services\CulinaryMeasureConverter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -15,6 +17,9 @@ use Illuminate\Support\Facades\DB;
 
 class RecipeController extends Controller
 {
+    public function __construct(
+        protected CulinaryMeasureConverter $measureConverter
+    ) {}
     /**
      * List user recipes.
      */
@@ -52,16 +57,7 @@ class RecipeController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            foreach ($validated['items'] as $item) {
-                // Ensure ingredient belongs to this user
-                $ingredient = $user->ingredients()->where('id', $item['ingredient_id'])->firstOrFail();
-
-                RecipeIngredient::create([
-                    'recipe_id' => $recipe->id,
-                    'ingredient_id' => $ingredient->id,
-                    'quantity' => $item['quantity'],
-                ]);
-            }
+            $this->syncRecipeItems($recipe, $user, $validated['items']);
 
             return $recipe;
         });
@@ -106,24 +102,60 @@ class RecipeController extends Controller
             ]);
 
             if (isset($validated['items']) && is_array($validated['items'])) {
-                // Delete old items and insert updated items
                 $recipe->items()->delete();
-
-                foreach ($validated['items'] as $item) {
-                    $ingredient = $user->ingredients()->where('id', $item['ingredient_id'])->firstOrFail();
-
-                    RecipeIngredient::create([
-                        'recipe_id' => $recipe->id,
-                        'ingredient_id' => $ingredient->id,
-                        'quantity' => $item['quantity'],
-                    ]);
-                }
+                $this->syncRecipeItems($recipe, $user, $validated['items']);
             }
         });
 
         $recipe->load('items.ingredient');
 
         return new RecipeResource($recipe);
+    }
+
+    /**
+     * Persist recipe items, converting household measures to the ingredient's base unit when needed.
+     */
+    private function syncRecipeItems(Recipe $recipe, User $user, array $items): void
+    {
+        foreach ($items as $item) {
+            $ingredient = $user->ingredients()->where('id', $item['ingredient_id'])->firstOrFail();
+
+            $rawQuantity = (float) $item['quantity'];
+            $displayQuantity = isset($item['display_quantity']) ? (float) $item['display_quantity'] : null;
+            $displayUnit = !empty($item['display_unit'])
+                ? $this->measureConverter->normalizeUnit((string) $item['display_unit'])
+                : null;
+
+            $measureUnit = !empty($item['measure_unit'])
+                ? $this->measureConverter->normalizeUnit((string) $item['measure_unit'])
+                : null;
+
+            if ($measureUnit !== null && $measureUnit !== $ingredient->unit) {
+                $converted = $this->measureConverter->toBaseUnit(
+                    $rawQuantity,
+                    $measureUnit,
+                    $ingredient->name,
+                    $ingredient->unit
+                );
+                $baseQuantity = $converted['base_quantity'];
+                $displayQuantity = $displayQuantity ?? $converted['display_quantity'];
+                $displayUnit = $displayUnit ?? $converted['display_unit'];
+            } else {
+                $baseQuantity = $rawQuantity;
+                if ($displayUnit === $ingredient->unit) {
+                    $displayQuantity = null;
+                    $displayUnit = null;
+                }
+            }
+
+            RecipeIngredient::create([
+                'recipe_id' => $recipe->id,
+                'ingredient_id' => $ingredient->id,
+                'quantity' => $baseQuantity,
+                'display_quantity' => $displayQuantity,
+                'display_unit' => $displayUnit,
+            ]);
+        }
     }
 
     /**

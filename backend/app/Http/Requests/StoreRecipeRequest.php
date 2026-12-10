@@ -23,6 +23,9 @@ class StoreRecipeRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.ingredient_id' => ['required', 'uuid', 'exists:ingredients,id'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.0001'],
+            'items.*.display_quantity' => ['nullable', 'numeric', 'min:0.01'],
+            'items.*.display_unit' => ['nullable', 'string', 'max:30'],
+            'items.*.measure_unit' => ['nullable', 'string', 'max:30'],
         ];
     }
 

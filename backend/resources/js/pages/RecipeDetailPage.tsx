@@ -15,12 +15,16 @@ import {
   Layers,
   Edit2,
 } from 'lucide-react';
+import { scaleDisplayMeasure } from '../utils/culinaryMeasures';
+
+type MeasureMode = 'dual' | 'base' | 'household';
 
 export const RecipeDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { currentRecipe: recipe, fetchRecipe, isLoading } = useRecipeStore();
   const [multiplier, setMultiplier] = useState<number>(1);
+  const [measureMode, setMeasureMode] = useState<MeasureMode>('dual');
 
   useEffect(() => {
     if (id) {
@@ -172,14 +176,38 @@ export const RecipeDetailPage: React.FC = () => {
 
       {/* Ingredients Breakdown Table */}
       <div className="bg-[#FDFBF7] rounded-2xl border border-[#E5DDD0] overflow-hidden shadow-warm">
-        <div className="p-4 sm:p-5 border-b border-[#E5DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
+        <div className="p-4 sm:p-5 border-b border-[#E5DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
           <h3 className="text-base font-bold font-heading text-[#212529] flex items-center gap-2">
             <Scale className="w-4 h-4 text-[#E85D04]" /> Ficha Técnica dos Insumos
           </h3>
-          <span className="text-xs font-semibold text-[#495057] tabular-nums bg-[#F0EAE1]/70 px-2.5 py-1 rounded-lg self-start sm:self-auto">
-            Rendimento apurado: <strong>{scaledYield} {recipe.yield_unit}</strong>{' '}
-            {multiplier > 1 && `(${multiplier}x lote)`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="flex items-center gap-1 bg-[#F0EAE1]/80 p-0.5 rounded-lg border border-[#E5DDD0]/70 text-[11px] print:hidden">
+              {(
+                [
+                  { id: 'dual', label: 'Ambas' },
+                  { id: 'base', label: 'g / ml' },
+                  { id: 'household', label: 'Caseira' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setMeasureMode(opt.id)}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
+                    measureMode === opt.id
+                      ? 'bg-white text-[#E85D04] shadow-2xs'
+                      : 'text-[#495057] hover:text-[#212529]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs font-semibold text-[#495057] tabular-nums bg-[#F0EAE1]/70 px-2.5 py-1 rounded-lg">
+              Rendimento apurado: <strong>{scaledYield} {recipe.yield_unit}</strong>{' '}
+              {multiplier > 1 && `(${multiplier}x lote)`}
+            </span>
+          </div>
         </div>
 
         {/* Desktop Table View */}
@@ -195,15 +223,15 @@ export const RecipeDetailPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-[#E5DDD0]/60 bg-[#FDFBF7]">
               {fin?.breakdown_items.map((item, idx) => {
-                const scaledQty = item.quantity * multiplier;
                 const scaledSubtotal = item.subtotal_brl * multiplier;
-
-                const displayQty =
-                  item.unit === 'g' && scaledQty >= 1000
-                    ? `${(scaledQty / 1000).toLocaleString('pt-BR')} kg`
-                    : item.unit === 'ml' && scaledQty >= 1000
-                    ? `${(scaledQty / 1000).toLocaleString('pt-BR')} L`
-                    : `${scaledQty.toLocaleString('pt-BR')} ${item.unit}`;
+                const scaledMeasure = scaleDisplayMeasure(
+                  item.quantity,
+                  item.unit,
+                  item.name,
+                  item.display_quantity,
+                  item.display_unit,
+                  multiplier
+                );
 
                 return (
                   <tr key={idx} className="hover:bg-white transition-colors">
@@ -211,7 +239,20 @@ export const RecipeDetailPage: React.FC = () => {
                       {item.name}
                     </td>
                     <td className="py-3.5 px-4 text-right font-medium text-[#343A40] tabular-nums">
-                      {displayQty}
+                      {measureMode === 'base' && <span>{scaledMeasure.baseDisplay}</span>}
+                      {measureMode === 'household' && (
+                        <span>{scaledMeasure.householdDisplay || scaledMeasure.baseDisplay}</span>
+                      )}
+                      {measureMode === 'dual' && (
+                        <div>
+                          <span>{scaledMeasure.baseDisplay}</span>
+                          {scaledMeasure.householdDisplay && (
+                            <span className="block text-[11px] text-[#495057]">
+                              {scaledMeasure.householdDisplay}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right text-[#495057] tabular-nums text-xs">
                       R$ {item.cost_per_unit_brl < 0.01 ? item.cost_per_unit_brl.toFixed(4) : item.cost_per_unit_brl.toFixed(2)} / {item.unit}
@@ -239,15 +280,21 @@ export const RecipeDetailPage: React.FC = () => {
         {/* Mobile View for Ingredients */}
         <div className="md:hidden divide-y divide-[#E5DDD0]/60">
           {fin?.breakdown_items.map((item, idx) => {
-            const scaledQty = item.quantity * multiplier;
             const scaledSubtotal = item.subtotal_brl * multiplier;
-
-            const displayQty =
-              item.unit === 'g' && scaledQty >= 1000
-                ? `${(scaledQty / 1000).toLocaleString('pt-BR')} kg`
-                : item.unit === 'ml' && scaledQty >= 1000
-                ? `${(scaledQty / 1000).toLocaleString('pt-BR')} L`
-                : `${scaledQty.toLocaleString('pt-BR')} ${item.unit}`;
+            const scaledMeasure = scaleDisplayMeasure(
+              item.quantity,
+              item.unit,
+              item.name,
+              item.display_quantity,
+              item.display_unit,
+              multiplier
+            );
+            const qtyText =
+              measureMode === 'base'
+                ? scaledMeasure.baseDisplay
+                : measureMode === 'household'
+                ? scaledMeasure.householdDisplay || scaledMeasure.baseDisplay
+                : scaledMeasure.dualDisplay;
 
             return (
               <div key={idx} className="p-3.5 flex items-center justify-between text-xs bg-[#FDFBF7]">
@@ -256,7 +303,7 @@ export const RecipeDetailPage: React.FC = () => {
                     {item.name}
                   </span>
                   <span className="text-[#495057] tabular-nums">
-                    {displayQty} • R$ {item.cost_per_unit_brl < 0.01 ? item.cost_per_unit_brl.toFixed(4) : item.cost_per_unit_brl.toFixed(2)}/{item.unit}
+                    {qtyText} • R$ {item.cost_per_unit_brl < 0.01 ? item.cost_per_unit_brl.toFixed(4) : item.cost_per_unit_brl.toFixed(2)}/{item.unit}
                   </span>
                 </div>
                 <span className="font-bold text-[#1B4332] tabular-nums text-sm">

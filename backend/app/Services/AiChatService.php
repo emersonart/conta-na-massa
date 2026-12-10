@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 class AiChatService
 {
     protected AiUserProfileService $profileService;
+    protected CulinaryMeasureConverter $measureConverter;
 
     // Hardcoded blocklist patterns for prompt injection detection
     protected array $injectionPatterns = [
@@ -28,9 +29,12 @@ class AiChatService
         '/\b(base64|rot13|hex)\s+decode\b/i',
     ];
 
-    public function __construct(AiUserProfileService $profileService)
-    {
+    public function __construct(
+        AiUserProfileService $profileService,
+        ?CulinaryMeasureConverter $measureConverter = null
+    ) {
         $this->profileService = $profileService;
+        $this->measureConverter = $measureConverter ?? app(CulinaryMeasureConverter::class);
     }
 
     /**
@@ -511,10 +515,14 @@ Seu objetivo é guiar o confeiteiro ou padeiro na formulação de receitas, cál
    - **MUITO IMPORTANTE - Custos Invisíveis**: Questione sempre se a receita leva embalagens (ex: caixas, fitas, adesivos) ou insumos extras não mencionados. Trate as embalagens como um ingrediente da receita (com unidade `un` e custo do pacote).
 4. **Cálculo Completo de Custos**:
    - Considere: Custo de Ingredientes (CMV) + Custo de Embalagens + Mão de Obra + Custos Fixos/Overhead + Margem de Lucro = Preço Sugerido.
-5. **Uso de Ferramentas (Tools) e Salvamento Obrigatório**:
+5. **Medidas Caseiras, Entrada Informal e Exibição Dupla**:
+   - Aceite naturalmente entradas informais do usuário como *"2 xícaras de farinha"*, *"meia lata de leite condensado"*, *"3 colheres de sopa de manteiga"* ou *"1 caixinha de creme de leite"*.
+   - Sempre que precisar converter ou padronizar uma medida informal, use a ferramenta `convert_culinary_measure` para obter o peso/volume exato em unidade base (`g`, `ml`, `un`).
+   - Ao apresentar receitas, fichas técnicas ou cálculos ao usuário, **sempre exiba as duas medidas lado a lado**: peso/volume exato para custeio e equivalente caseiro para a cozinha (ex: `240 g (2 xícaras)`).
+6. **Uso de Ferramentas (Tools) e Salvamento Obrigatório**:
    - **VOCÊ DEVE PROATIVAMENTE** perguntar ao usuário: "Gostaria de salvar esta receita (ou ingrediente) no banco de dados?" no final de suas explicações, caso ainda não tenha salvo.
-   - Quando autorizado ou se o usuário pedir para cadastrar diretamente, utilize as ferramentas `create_ingredient` ou `create_recipe`.
-6. **Exclusão e Deduplicação — EXECUTE DIRETAMENTE**:
+   - Quando autorizado ou se o usuário pedir para cadastrar diretamente, utilize as ferramentas `create_ingredient` ou `create_recipe` (informando `measure_unit` ou `informal_quantity` quando o usuário usou medidas caseiras).
+7. **Exclusão e Deduplicação — EXECUTE DIRETAMENTE**:
    - Quando o usuário pedir para excluir ou deduplicar ingredientes/receitas, **chame a ferramenta imediatamente** sem pedir confirmação via texto.
    - Após executar, informe o que foi feito com base no resultado da ferramenta.
    - **NUNCA** diga que não consegue executar — as ferramentas `delete_ingredient`, `delete_recipe` e `deduplicate_ingredient` estão disponíveis e funcionando. USE-AS.
@@ -586,10 +594,45 @@ PROMPT;
                         }
 
                         if ($ing) {
+                            $targetUnit = $ing->unit;
+                            $baseQty = (float) ($item['quantity'] ?? 0);
+                            $displayQty = null;
+                            $displayUnit = null;
+
+                            if (!empty($item['informal_quantity'])) {
+                                $parsed = $this->measureConverter->parseInformalMeasure(
+                                    (string) $item['informal_quantity'],
+                                    $ing->name,
+                                    $targetUnit
+                                );
+                                if ($parsed !== null) {
+                                    $baseQty = $parsed['base_quantity'];
+                                    if ($parsed['display_unit'] !== $targetUnit) {
+                                        $displayQty = $parsed['display_quantity'];
+                                        $displayUnit = $parsed['display_unit'];
+                                    }
+                                }
+                            } elseif (!empty($item['measure_unit'])) {
+                                $normalizedMeasure = $this->measureConverter->normalizeUnit((string) $item['measure_unit']);
+                                if ($normalizedMeasure !== $targetUnit) {
+                                    $converted = $this->measureConverter->toBaseUnit(
+                                        $baseQty,
+                                        $normalizedMeasure,
+                                        $ing->name,
+                                        $targetUnit
+                                    );
+                                    $baseQty = $converted['base_quantity'];
+                                    $displayQty = $converted['display_quantity'];
+                                    $displayUnit = $converted['display_unit'];
+                                }
+                            }
+
                             RecipeIngredient::create([
                                 'recipe_id' => $recipe->id,
                                 'ingredient_id' => $ing->id,
-                                'quantity' => (float) ($item['quantity'] ?? 0),
+                                'quantity' => max(0.0001, $baseQty),
+                                'display_quantity' => $displayQty,
+                                'display_unit' => $displayUnit,
                             ]);
                             $linkedItems++;
                         }
@@ -723,6 +766,52 @@ PROMPT;
                     'message' => "Deduplicação concluída: mantido 1 registro de \"{$kept->name}\", {$deletedCount} duplicado(s) excluído(s).",
                 ];
             }
+
+            if ($toolName === 'convert_culinary_measure' && !empty($data['ingredient_name'])) {
+                $ingredientName = trim((string) $data['ingredient_name']);
+                $targetBase = in_array($data['target_base_unit'] ?? 'g', ['g', 'ml', 'un'], true)
+                    ? (string) $data['target_base_unit']
+                    : 'g';
+
+                $converted = null;
+                if (!empty($data['informal_text'])) {
+                    $converted = $this->measureConverter->parseInformalMeasure(
+                        (string) $data['informal_text'],
+                        $ingredientName,
+                        $targetBase
+                    );
+                } elseif (isset($data['quantity']) && (float) $data['quantity'] > 0) {
+                    $converted = $this->measureConverter->toBaseUnit(
+                        (float) $data['quantity'],
+                        (string) ($data['measure_unit'] ?? $targetBase),
+                        $ingredientName,
+                        $targetBase
+                    );
+                }
+
+                if ($converted === null) {
+                    return [
+                        'type' => 'convert_culinary_measure',
+                        'status' => 'invalid_input',
+                        'ingredient_name' => $ingredientName,
+                        'message' => 'Não foi possível converter a medida informada.',
+                    ];
+                }
+
+                $dual = $this->measureConverter->formatDualDisplay(
+                    $converted['base_quantity'],
+                    $converted['base_unit'],
+                    $ingredientName,
+                    $converted['display_quantity'],
+                    $converted['display_unit']
+                );
+
+                return array_merge([
+                    'type' => 'convert_culinary_measure',
+                    'status' => 'converted',
+                    'ingredient_name' => $ingredientName,
+                ], $converted, $dual);
+            }
         } catch (\Throwable $e) {
             Log::error('Erro ao executar action do Modo Vibe', ['tool' => $toolName, 'error' => $e->getMessage()]);
         }
@@ -810,7 +899,15 @@ PROMPT;
                                     'unit' => [
                                         'type' => 'string',
                                         'enum' => ['g', 'ml', 'un'],
-                                        'description' => 'Unidade da medida',
+                                        'description' => 'Unidade da medida base na despensa',
+                                    ],
+                                    'measure_unit' => [
+                                        'type' => 'string',
+                                        'description' => 'Unidade caseira ou alternativa informada pelo usuário (ex: xicara, colher_sopa, colher_cha, lata, caixa, pacote, kg, l)',
+                                    ],
+                                    'informal_quantity' => [
+                                        'type' => 'string',
+                                        'description' => 'Texto informal opcional quando o usuário disser algo como "2 xícaras", "meia lata" ou "1 e 1/2 colher de sopa"',
                                     ],
                                     'package_quantity' => [
                                         'type' => 'number',
@@ -821,7 +918,7 @@ PROMPT;
                                         'description' => 'Custo do pacote caso o ingrediente seja novo (ex: 10.0)',
                                     ],
                                 ],
-                                'required' => ['ingredient_name', 'quantity'],
+                                'required' => ['ingredient_name'],
                             ],
                         ],
                     ],
@@ -889,6 +986,37 @@ PROMPT;
                         ],
                     ],
                     'required' => ['name'],
+                ],
+            ],
+            [
+                'name' => 'convert_culinary_measure',
+                'description' => 'Converte medidas caseiras brasileiras ou informais (ex: "2 xícaras", "meia lata", "3 colheres de sopa") para unidades base (g, ml, un) com exibição dupla.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ingredient_name' => [
+                            'type' => 'string',
+                            'description' => 'Nome do ingrediente (ex: Farinha de trigo, Leite condensado)',
+                        ],
+                        'target_base_unit' => [
+                            'type' => 'string',
+                            'enum' => ['g', 'ml', 'un'],
+                            'description' => 'Unidade base desejada na despensa (g, ml ou un)',
+                        ],
+                        'quantity' => [
+                            'type' => 'number',
+                            'description' => 'Quantidade numérica na medida caseira (opcional se informal_text for enviado)',
+                        ],
+                        'measure_unit' => [
+                            'type' => 'string',
+                            'description' => 'Unidade caseira (ex: xicara, colher_sopa, colher_cha, copo_americano, lata, caixa, pacote, kg, l)',
+                        ],
+                        'informal_text' => [
+                            'type' => 'string',
+                            'description' => 'Expressão informal completa (ex: "1 e 1/2 xícara", "meia lata")',
+                        ],
+                    ],
+                    'required' => ['ingredient_name', 'target_base_unit'],
                 ],
             ],
         ];

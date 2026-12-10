@@ -19,11 +19,41 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Badge } from '../ui/Badge';
 import { useAiStore } from '../../stores/aiStore';
-import type { AiModelOption, AiProtocol } from '../../types';
+import type { AiProtocol } from '../../types';
 
 interface AiCredentialsModalProps {
   isOpen: boolean;
   onClose: () => void;
+}
+
+function hashAccessValue(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function buildModelsContextKey(
+  preset: string,
+  protocol: AiProtocol,
+  baseUrl: string,
+  apiKey: string,
+  savedKeyHint: string | null | undefined,
+  hasSavedKey: boolean | undefined
+): string {
+  const normalizedUrl = protocol === 'gemini' ? '' : baseUrl.trim().replace(/\/+$/, '');
+  const trimmedKey = apiKey.trim();
+  const keyPart = trimmedKey !== ''
+    ? `typed:${hashAccessValue(trimmedKey)}`
+    : savedKeyHint
+    ? `saved:${savedKeyHint}`
+    : hasSavedKey
+    ? 'saved:present'
+    : 'none';
+
+  return `${preset}|${protocol}|${normalizedUrl}|${keyPart}`;
 }
 
 function extractApiError(error: any, fallback: string): string {
@@ -42,11 +72,14 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     protocols,
     systemDefault,
     securityInfo,
+    cachedModels,
+    cachedModelsContext,
     isCredentialsLoading,
     fetchCredentials,
     saveCredentials,
     testCredentials,
     fetchProviderModels,
+    syncCachedModelsContext,
     deleteCredentials,
   } = useAiStore();
 
@@ -58,7 +91,6 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
   const [apiKey, setApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
 
-  const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
   const [modelSearch, setModelSearch] = useState('');
   const [isFetchingModels, setIsFetchingModels] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
@@ -69,24 +101,40 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
   const [isDeleting, setIsDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  const accessContextKey = useMemo(
+    () =>
+      buildModelsContextKey(
+        preset,
+        protocol,
+        baseUrl,
+        apiKey,
+        credentials?.key_hint,
+        credentials?.has_api_key
+      ),
+    [preset, protocol, baseUrl, apiKey, credentials?.key_hint, credentials?.has_api_key]
+  );
+
+  const availableModels = useMemo(
+    () => (cachedModelsContext === accessContextKey ? cachedModels : []),
+    [cachedModels, cachedModelsContext, accessContextKey]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setFeedback(null);
     setApiKey('');
     setShowApiKey(false);
-    setAvailableModels([]);
-    setModelSearch('');
     setModelsError(null);
-    setIsModelsListOpen(false);
     fetchCredentials();
   }, [isOpen]);
 
   useEffect(() => {
-    setAvailableModels([]);
     setModelSearch('');
     setModelsError(null);
-    setIsModelsListOpen(false);
-  }, [preset, protocol, baseUrl]);
+    if (cachedModelsContext !== accessContextKey) {
+      setIsModelsListOpen(false);
+    }
+  }, [accessContextKey, cachedModelsContext]);
 
   const filteredModels = useMemo(() => {
     const query = modelSearch.trim().toLowerCase();
@@ -154,13 +202,15 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     setModelsError(null);
     setIsFetchingModels(true);
     try {
-      const models = await fetchProviderModels({
-        preset,
-        protocol,
-        base_url: protocol === 'gemini' ? null : baseUrl.trim() || null,
-        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-      });
-      setAvailableModels(models);
+      const models = await fetchProviderModels(
+        {
+          preset,
+          protocol,
+          base_url: protocol === 'gemini' ? null : baseUrl.trim() || null,
+          ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+        },
+        accessContextKey
+      );
       setModelSearch('');
       if (models.length === 0) {
         setIsModelsListOpen(false);
@@ -169,7 +219,6 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
         setIsModelsListOpen(true);
       }
     } catch (err: any) {
-      setAvailableModels([]);
       setIsModelsListOpen(false);
       setModelsError(extractApiError(err, 'Não foi possível listar os modelos deste provedor.'));
     } finally {
@@ -204,6 +253,7 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     setFeedback(null);
     setIsSaving(true);
     try {
+      const hadMatchingCache = cachedModelsContext === accessContextKey && cachedModels.length > 0;
       const response = await saveCredentials({
         is_active: isActive,
         preset,
@@ -212,6 +262,17 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
         model: model.trim(),
         ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
       });
+      if (hadMatchingCache) {
+        const nextContextKey = buildModelsContextKey(
+          response.credential.preset,
+          response.credential.protocol,
+          response.credential.base_url || '',
+          '',
+          response.credential.key_hint,
+          response.credential.has_api_key
+        );
+        syncCachedModelsContext(nextContextKey);
+      }
       setApiKey('');
       setShowApiKey(false);
       setFeedback({
@@ -386,15 +447,32 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
                       <label htmlFor="ai-model-input" className="text-xs sm:text-sm font-semibold text-[#343A40]">
                         Modelo
                       </label>
-                      <button
-                        type="button"
-                        onClick={handleFetchModels}
-                        disabled={isFetchingModels || isSaving || isTesting}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#E85D04] hover:text-[#DC2F02] disabled:opacity-50 cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${isFetchingModels ? 'animate-spin' : ''}`} />
-                        {isFetchingModels ? 'Buscando...' : 'Buscar modelos'}
-                      </button>
+                      <div className="flex items-center gap-3">
+                        {availableModels.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setIsModelsListOpen((prev) => !prev)}
+                            className="text-xs font-medium text-[#343A40] hover:text-[#E85D04] cursor-pointer"
+                          >
+                            {isModelsListOpen
+                              ? 'Ocultar lista'
+                              : `Ver lista (${availableModels.length})`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleFetchModels}
+                          disabled={isFetchingModels || isSaving || isTesting}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#E85D04] hover:text-[#DC2F02] disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isFetchingModels ? 'animate-spin' : ''}`} />
+                          {isFetchingModels
+                            ? 'Buscando...'
+                            : availableModels.length > 0
+                            ? 'Atualizar'
+                            : 'Buscar modelos'}
+                        </button>
+                      </div>
                     </div>
                     <input
                       id="ai-model-input"

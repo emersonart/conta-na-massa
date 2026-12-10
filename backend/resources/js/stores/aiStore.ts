@@ -31,6 +31,8 @@ interface AiState {
   protocols: AiProtocolOption[];
   systemDefault: { provider: string; model: string } | null;
   securityInfo: AiSecurityInfo | null;
+  cachedModels: AiModelOption[];
+  cachedModelsContext: string | null;
   isCredentialsLoading: boolean;
   isHistoryLoading: boolean;
   isSendingMessage: boolean;
@@ -45,12 +47,17 @@ interface AiState {
   fetchCredentials: () => Promise<AiCredentialsResponse | null>;
   saveCredentials: (payload: AiCredentialsPayload) => Promise<AiCredentialsResponse>;
   testCredentials: (payload: Omit<AiCredentialsPayload, 'is_active'>) => Promise<{ ok: boolean; message: string }>;
-  fetchProviderModels: (payload: {
-    preset: string;
-    protocol: AiProtocol;
-    base_url: string | null;
-    api_key?: string;
-  }) => Promise<AiModelOption[]>;
+  fetchProviderModels: (
+    payload: {
+      preset: string;
+      protocol: AiProtocol;
+      base_url: string | null;
+      api_key?: string;
+    },
+    contextKey: string
+  ) => Promise<AiModelOption[]>;
+  syncCachedModelsContext: (contextKey: string) => void;
+  clearCachedModels: () => void;
   deleteCredentials: () => Promise<AiCredentialsResponse>;
   stats: any | null;
   fetchStats: () => Promise<void>;
@@ -68,6 +75,8 @@ export const useAiStore = create<AiState>((set, get) => ({
   protocols: [],
   systemDefault: null,
   securityInfo: null,
+  cachedModels: [],
+  cachedModelsContext: null,
   isCredentialsLoading: false,
   isHistoryLoading: false,
   isSendingMessage: false,
@@ -346,12 +355,25 @@ export const useAiStore = create<AiState>((set, get) => ({
     };
   },
 
-  fetchProviderModels: async (payload) => {
+  fetchProviderModels: async (payload, contextKey) => {
     const response = await apiClient.post<{ models: AiModelOption[]; total: number }>(
       '/ai/credentials/models',
       payload
     );
-    return response.data.models || [];
+    const models = response.data.models || [];
+    set({
+      cachedModels: models,
+      cachedModelsContext: contextKey,
+    });
+    return models;
+  },
+
+  syncCachedModelsContext: (contextKey) => {
+    set({ cachedModelsContext: contextKey });
+  },
+
+  clearCachedModels: () => {
+    set({ cachedModels: [], cachedModelsContext: null });
   },
 
   deleteCredentials: async () => {
@@ -365,6 +387,8 @@ export const useAiStore = create<AiState>((set, get) => ({
       aiRuntime: data.ai_runtime,
       activeProvider: data.ai_runtime?.provider || get().activeProvider,
       securityInfo: data.security,
+      cachedModels: [],
+      cachedModelsContext: null,
     });
     return data;
   },

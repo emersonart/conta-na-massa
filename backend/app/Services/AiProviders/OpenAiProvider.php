@@ -4,6 +4,7 @@ namespace App\Services\AiProviders;
 
 use App\Services\AiErrorMessage;
 use Generator;
+use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Support\Facades\Log;
 use OpenAI;
 use OpenAI\Client;
@@ -62,6 +63,12 @@ class OpenAiProvider implements AiProviderInterface
             foreach ($this->extraHeaders as $headerName => $headerValue) {
                 $factory = $factory->withHttpHeader((string) $headerName, (string) $headerValue);
             }
+
+            $factory = $factory->withHttpClient(new GuzzleClient([
+                'connect_timeout' => 15,
+                'read_timeout' => 120,
+                'timeout' => 180,
+            ]));
 
             $this->client = $factory->make();
         }

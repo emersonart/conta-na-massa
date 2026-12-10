@@ -41,6 +41,8 @@ class AiChatController extends Controller
         }
 
         return response()->stream(function () use ($user, $message, $sessionId) {
+            @set_time_limit(210);
+
             // Disable output buffering for real-time flushing
             while (ob_get_level() > 0) {
                 ob_end_clean();

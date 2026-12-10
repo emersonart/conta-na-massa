@@ -18,6 +18,10 @@ import { useRecipeStore } from './recipeStore';
 import { trackEvent } from '../analytics/umami';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+const CHAT_TIMEOUT_MS = 185000;
+
+let activeAbortController: AbortController | null = null;
+let activeAbortReason: 'user' | 'timeout' | null = null;
 
 interface AiState {
   messages: AiMessage[];
@@ -39,6 +43,7 @@ interface AiState {
   isLoading: boolean;
   error: string | null;
   sendMessage: (message: string) => Promise<void>;
+  cancelMessage: () => void;
   fetchHistory: () => Promise<void>;
   fetchSessions: () => Promise<void>;
   loadSession: (sessionId: string) => Promise<void>;
@@ -136,7 +141,32 @@ export const useAiStore = create<AiState>((set, get) => ({
     trackEvent('ai_assistant_session_started');
   },
 
+  cancelMessage: () => {
+    if (activeAbortController) {
+      activeAbortReason = 'user';
+      activeAbortController.abort();
+      activeAbortController = null;
+    }
+    set({ isSendingMessage: false, isLoading: false });
+  },
+
   sendMessage: async (message) => {
+    if (activeAbortController) {
+      activeAbortReason = 'user';
+      activeAbortController.abort();
+    }
+
+    const controller = new AbortController();
+    activeAbortController = controller;
+    activeAbortReason = null;
+
+    const timeoutId = window.setTimeout(() => {
+      if (activeAbortController === controller) {
+        activeAbortReason = 'timeout';
+        controller.abort();
+      }
+    }, CHAT_TIMEOUT_MS);
+
     set({ isSendingMessage: true, isLoading: true, error: null });
 
     const userMsg: AiMessage = {
@@ -163,6 +193,7 @@ export const useAiStore = create<AiState>((set, get) => ({
           Accept: 'text/event-stream',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
+        signal: controller.signal,
         body: JSON.stringify({
           message,
           session_id: get().sessionId,
@@ -271,26 +302,43 @@ export const useAiStore = create<AiState>((set, get) => ({
 
       set({ isSendingMessage: false, isLoading: false });
     } catch (err: any) {
-      const friendlyMessage = err?.isSafeServerMessage && err?.message
+      const isAbort = err?.name === 'AbortError' || controller.signal.aborted;
+      const reason = activeAbortReason;
+
+      const friendlyMessage = isAbort && reason === 'user'
+        ? 'Resposta cancelada pelo usuário.'
+        : isAbort && reason === 'timeout'
+        ? 'O provedor de IA demorou mais que o esperado para responder. Tente novamente em alguns instantes.'
+        : err?.isSafeServerMessage && err?.message
         ? err.message
         : 'Houve um problema interno ao se comunicar com o servidor. Tente novamente em alguns instantes.';
-      const errorText = '⚠️ ' + friendlyMessage;
+
+      const displayText = isAbort && reason === 'user'
+        ? friendlyMessage
+        : '⚠️ ' + friendlyMessage;
+
       set((state) => {
         const updated = [...state.messages];
         const lastIdx = updated.length - 1;
         if (lastIdx >= 0 && updated[lastIdx].role === 'assistant') {
           updated[lastIdx] = {
             ...updated[lastIdx],
-            content: updated[lastIdx].content ? updated[lastIdx].content + '\n\n' + errorText : errorText,
+            content: updated[lastIdx].content ? updated[lastIdx].content + '\n\n' + displayText : displayText,
           };
         }
         return {
           messages: updated,
           isSendingMessage: false,
           isLoading: false,
-          error: friendlyMessage,
+          error: isAbort && reason === 'user' ? null : friendlyMessage,
         };
       });
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+        activeAbortReason = null;
+      }
     }
   },
 

@@ -146,7 +146,7 @@ class AnthropicProvider implements AiProviderInterface
             'x-api-key' => $this->apiKey,
             'anthropic-version' => '2023-06-01',
             'Content-Type' => 'application/json',
-        ])->timeout(30)->post($this->messagesEndpoint(), $payload);
+        ])->connectTimeout(15)->timeout(120)->post($this->messagesEndpoint(), $payload);
 
         if (! $response->successful()) {
             Log::error('Anthropic Provider error', ['status' => $response->status()]);

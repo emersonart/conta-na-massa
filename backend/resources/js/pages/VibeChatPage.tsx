@@ -26,6 +26,7 @@ export const VibeChatPage: React.FC = () => {
     aiRuntime,
     isSendingMessage,
     sendMessage,
+    cancelMessage,
     fetchHistory,
     fetchSessions,
     fetchCredentials,
@@ -38,7 +39,34 @@ export const VibeChatPage: React.FC = () => {
   const [inputMessage, setInputMessage] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCredentialsOpen, setIsCredentialsOpen] = useState(false);
+  const [waitingSeconds, setWaitingSeconds] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const lastMessage = messages[messages.length - 1];
+  const isStreamingFirstToken =
+    isSendingMessage && lastMessage && lastMessage.role === 'assistant' && !lastMessage.content;
+
+  useEffect(() => {
+    if (!isStreamingFirstToken) {
+      setWaitingSeconds(0);
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setWaitingSeconds((prev) => prev + 1);
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isStreamingFirstToken]);
+
+  const waitingStatusText =
+    waitingSeconds >= 60
+      ? 'Seguimos aguardando o provedor responder. Você pode aguardar ou cancelar e tentar novamente.'
+      : waitingSeconds >= 25
+      ? 'Ainda aguardando resposta do modelo (modelos gratuitos ou congestionados podem demorar mais)...'
+      : waitingSeconds >= 10
+      ? 'O provedor está demorando um pouco mais que o esperado...'
+      : 'Calculando e preparando resposta...';
 
   useEffect(() => {
     fetchSessions();
@@ -72,10 +100,6 @@ export const VibeChatPage: React.FC = () => {
     { title: 'Custos Indiretos', text: 'Como calcular os custos de gás e energia elétrica na minha produção para não ter prejuízo?' },
     { title: 'Margem Delivery vs Balcão', text: 'Qual a margem de lucro recomendada para doces e bolos no balcão comparado ao delivery?' },
   ];
-
-  const lastMessage = messages[messages.length - 1];
-  const isStreamingFirstToken =
-    isSendingMessage && lastMessage && lastMessage.role === 'assistant' && !lastMessage.content;
 
   return (
     <div className="flex h-[calc(100vh-8rem)] max-w-6xl mx-auto animate-fadeIn relative gap-4">
@@ -391,13 +415,27 @@ export const VibeChatPage: React.FC = () => {
           )}
 
           {isStreamingFirstToken && (
-            <div className="flex gap-3 items-center text-xs text-[#495057]">
-              <div className="w-8 h-8 rounded-xl bg-[#2D6A4F] text-white flex items-center justify-center">
+            <div className="flex gap-3 items-start text-xs text-[#495057]">
+              <div className="w-8 h-8 rounded-xl bg-[#2D6A4F] text-white flex items-center justify-center shrink-0 mt-0.5">
                 <ChefHat className="w-4 h-4" />
               </div>
-              <div className="bg-[#FDFBF7] border border-[#E5DDD0] px-3.5 py-2.5 rounded-2xl rounded-tl-xs flex items-center gap-2 shadow-2xs">
-                <span className="w-2 h-2 bg-[#E85D04] rounded-full animate-pulse" />
-                <span>Calculando e preparando resposta...</span>
+              <div className="bg-[#FDFBF7] border border-[#E5DDD0] px-3.5 py-2.5 rounded-2xl rounded-tl-xs flex flex-wrap items-center gap-2.5 shadow-2xs max-w-[85%]">
+                <span className="w-2 h-2 bg-[#E85D04] rounded-full animate-pulse shrink-0" />
+                <span>{waitingStatusText}</span>
+                {waitingSeconds >= 5 && (
+                  <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                    {waitingSeconds}s
+                  </span>
+                )}
+                {waitingSeconds >= 10 && (
+                  <button
+                    type="button"
+                    onClick={cancelMessage}
+                    className="ml-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 underline cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                )}
               </div>
             </div>
           )}

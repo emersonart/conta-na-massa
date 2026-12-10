@@ -167,6 +167,7 @@ class WikilivrosSource implements RecipeSourceInterface
             vibeTags: array_values(array_unique(['wikilivros', mb_strtolower($category, 'UTF-8')])),
             ingredients: $ingredients,
             instructions: $instructions,
+            language: 'pt-BR',
         );
     }
 

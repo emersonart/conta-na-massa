@@ -97,6 +97,7 @@ class SchemaOrgJsonLdSource implements RecipeSourceInterface
 
         $ingredients = $this->parseIngredients($node['recipeIngredient'] ?? []);
         $instructions = $this->parseInstructions($node['recipeInstructions'] ?? '');
+        $language = $this->normalizeLanguage($node['inLanguage'] ?? 'pt-BR');
 
         $slug = Str::slug($title);
 
@@ -117,7 +118,27 @@ class SchemaOrgJsonLdSource implements RecipeSourceInterface
             vibeTags: array_values(array_filter([mb_strtolower($category, 'UTF-8'), 'importada'])),
             ingredients: $ingredients,
             instructions: $instructions,
+            language: $language,
         );
+    }
+
+    private function normalizeLanguage(mixed $raw): string
+    {
+        if (is_array($raw)) {
+            $raw = $raw[0] ?? 'pt-BR';
+        }
+        $clean = strtolower(trim((string) $raw));
+        if ($clean === '' || str_starts_with($clean, 'pt')) {
+            return 'pt-BR';
+        }
+        if (str_starts_with($clean, 'en')) {
+            return 'en';
+        }
+        if (str_starts_with($clean, 'es')) {
+            return 'es';
+        }
+
+        return substr($clean, 0, 10);
     }
 
     private function extractCategory(mixed $raw): string

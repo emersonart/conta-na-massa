@@ -36,6 +36,7 @@ class CatalogRecipeSeeder extends Seeder
                 'source_id' => $raw['source_id'] ?? $raw['slug'],
                 'source_url' => $raw['source_url'] ?? null,
                 'license' => $raw['license'] ?? 'MIT',
+                'language' => $raw['language'] ?? 'pt-BR',
                 'title' => trim((string) $raw['title']),
                 'description' => $raw['description'] ?? null,
                 'category' => trim((string) ($raw['category'] ?? 'Confeitaria')),

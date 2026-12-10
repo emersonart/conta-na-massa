@@ -130,6 +130,7 @@ class TheMealDbSource implements RecipeSourceInterface
             vibeTags: array_values(array_unique($tags)),
             ingredients: $ingredients,
             instructions: trim((string) ($meal['strInstructions'] ?? '')),
+            language: 'en',
         );
     }
 

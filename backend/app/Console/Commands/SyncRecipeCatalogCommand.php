@@ -21,6 +21,7 @@ class SyncRecipeCatalogCommand extends Command
         {--category=Bolos : Categoria (ex: Bolos/Doces no Wikilivros, Dessert no TheMealDB)}
         {--filter= : Palavras-chave CSV para filtrar receitas (usado em afrodite; "all" para importar sem filtro)}
         {--limit=30 : Limite de receitas a buscar}
+        {--translate= : Traduz automaticamente receitas de outro idioma (ex: pt-BR)}
         {--dry-run : Simula a sincronização sem gravar no banco}';
 
     protected $description = 'Sincroniza o catálogo compartilhado de receitas a partir de fontes locais ou externas';
@@ -59,6 +60,7 @@ class SyncRecipeCatalogCommand extends Command
             'category' => $this->option('category'),
             'filter' => $this->option('filter'),
             'limit' => $this->option('limit') ? (int) $this->option('limit') : null,
+            'translate' => $this->option('translate'),
         ], fn ($v) => $v !== null && $v !== '');
 
         try {
@@ -70,10 +72,13 @@ class SyncRecipeCatalogCommand extends Command
         }
 
         $prefix = $dryRun ? '[DRY-RUN] ' : '';
+        $transMsg = $this->option('translate')
+            ? ", {$stats['translated']} traduzida(s) ({$stats['translation_failed']} falha(s) na tradução)"
+            : '';
         $this->info(
             "{$prefix}Sincronização ({$sourceName}) concluída: "
             . "{$stats['created']} criada(s), {$stats['updated']} atualizada(s), "
-            . "{$stats['skipped']} inalterada(s), {$stats['failed']} falha(s)."
+            . "{$stats['skipped']} inalterada(s), {$stats['failed']} falha(s){$transMsg}."
         );
 
         return self::SUCCESS;

@@ -39,6 +39,8 @@ return [
         'source_url' => env('RECIPE_CATALOG_SOURCE_URL'),
         'afrodite_url' => env('RECIPE_CATALOG_AFRODITE_URL'),
         'sync_enabled' => env('RECIPE_CATALOG_SYNC_ENABLED', false),
+        'libretranslate_url' => env('LIBRETRANSLATE_URL'),
+        'libretranslate_api_key' => env('LIBRETRANSLATE_API_KEY'),
     ],
 
 ];

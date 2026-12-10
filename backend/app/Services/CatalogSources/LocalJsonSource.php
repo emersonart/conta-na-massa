@@ -67,6 +67,7 @@ class LocalJsonSource implements RecipeSourceInterface
                 ingredients: $this->normalizeIngredients($raw['ingredients'] ?? []),
                 instructions: (string) ($raw['instructions'] ?? ''),
                 isActive: (bool) ($raw['is_active'] ?? true),
+                language: (string) ($raw['language'] ?? 'pt-BR'),
             );
         }
 

@@ -10,15 +10,20 @@ use Throwable;
 
 class CatalogSyncService
 {
+    protected CatalogTranslationService $translationService;
+
     public function __construct(
-        protected CulinaryMeasureConverter $measureConverter
-    ) {}
+        protected CulinaryMeasureConverter $measureConverter,
+        ?CatalogTranslationService $translationService = null
+    ) {
+        $this->translationService = $translationService ?? app(CatalogTranslationService::class);
+    }
 
     /**
      * Synchronize recipes from a given source adapter into catalog_recipes.
      *
      * @param array<string, mixed> $options
-     * @return array{created: int, updated: int, skipped: int, failed: int, dry_run: bool}
+     * @return array{created: int, updated: int, skipped: int, failed: int, translated: int, translation_failed: int, dry_run: bool}
      */
     public function sync(RecipeSourceInterface $source, array $options = [], bool $dryRun = false): array
     {
@@ -27,8 +32,14 @@ class CatalogSyncService
             'updated' => 0,
             'skipped' => 0,
             'failed' => 0,
+            'translated' => 0,
+            'translation_failed' => 0,
             'dry_run' => $dryRun,
         ];
+
+        $translateTo = !empty($options['translate'])
+            ? $this->translationService->normalizeLocale((string) $options['translate'])
+            : null;
 
         $items = $source->fetch($options);
 
@@ -47,27 +58,47 @@ class CatalogSyncService
 
                 if ($existing && $existing->content_hash === $contentHash) {
                     $stats['skipped']++;
-                    continue;
-                }
-
-                if ($dryRun) {
+                    $model = $existing;
+                } elseif ($dryRun) {
                     if ($existing) {
                         $stats['updated']++;
                     } else {
                         $stats['created']++;
                     }
                     continue;
+                } else {
+                    $payload['content_hash'] = $contentHash;
+                    $payload['synced_at'] = now();
+
+                    if ($existing) {
+                        // Source content changed: clear old translations so stale translations are regenerated
+                        $payload['translations'] = null;
+                        $existing->update($payload);
+                        $model = $existing->fresh() ?? $existing;
+                        $stats['updated']++;
+                    } else {
+                        $model = CatalogRecipe::create($payload);
+                        $stats['created']++;
+                    }
                 }
 
-                $payload['content_hash'] = $contentHash;
-                $payload['synced_at'] = now();
-
-                if ($existing) {
-                    $existing->update($payload);
-                    $stats['updated']++;
-                } else {
-                    CatalogRecipe::create($payload);
-                    $stats['created']++;
+                if ($translateTo !== null && !$dryRun && $model->language !== $translateTo) {
+                    $existingTrans = is_array($model->translations) ? $model->translations : [];
+                    if (!isset($existingTrans[$translateTo])) {
+                        try {
+                            $result = $this->translationService->translate($model, $translateTo);
+                            if ($result['status'] === 'translated') {
+                                $stats['translated']++;
+                            }
+                        } catch (Throwable $te) {
+                            $stats['translation_failed']++;
+                            Log::warning('CatalogSyncService: falha ao traduzir receita', [
+                                'slug' => $model->slug,
+                                'to' => $translateTo,
+                                'error' => $te->getMessage(),
+                            ]);
+                        }
+                    }
                 }
             } catch (Throwable $e) {
                 $stats['failed']++;
@@ -144,6 +175,7 @@ class CatalogSyncService
             ingredients: $normalizedIngredients,
             instructions: $item->instructions,
             isActive: $item->isActive,
+            language: $item->language,
         );
     }
 }

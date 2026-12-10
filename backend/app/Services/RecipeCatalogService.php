@@ -13,9 +13,14 @@ use Illuminate\Support\Facades\DB;
 
 class RecipeCatalogService
 {
+    protected CatalogTranslationService $translationService;
+
     public function __construct(
-        protected CulinaryMeasureConverter $measureConverter
-    ) {}
+        protected CulinaryMeasureConverter $measureConverter,
+        ?CatalogTranslationService $translationService = null
+    ) {
+        $this->translationService = $translationService ?? app(CatalogTranslationService::class);
+    }
 
     /**
      * Search catalog recipes with optional pagination (used by API controller).
@@ -46,14 +51,28 @@ class RecipeCatalogService
     }
 
     /**
-     * List available categories and vibe tags for UI filters.
+     * List available categories, vibe tags, languages and sources for UI filters.
      */
     public function listFacets(): array
     {
         $active = CatalogRecipe::where('is_active', true)
-            ->get(['category', 'vibe_tags']);
+            ->get(['category', 'vibe_tags', 'language', 'source']);
 
         $categories = $active->pluck('category')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $languages = $active->pluck('language')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $sources = $active->pluck('source')
             ->filter()
             ->unique()
             ->sort()
@@ -74,27 +93,36 @@ class RecipeCatalogService
         return [
             'categories' => $categories,
             'vibe_tags' => array_keys($tagCounts),
+            'languages' => $languages,
+            'sources' => $sources,
         ];
     }
 
     /**
      * Cross-reference a catalog recipe's ingredients against the user's pantry.
      */
-    public function previewWithUserPantry(User $user, CatalogRecipe $catalogRecipe): array
-    {
+    public function previewWithUserPantry(
+        User $user,
+        CatalogRecipe $catalogRecipe,
+        ?string $locale = 'pt-BR',
+        bool $preferOriginal = false
+    ): array {
         $pantry = $user->ingredients()->get();
         $pantryByNormalized = [];
         foreach ($pantry as $ing) {
             $pantryByNormalized[$this->normalizeText($ing->name)][] = $ing;
         }
 
+        $localized = $this->translationService->resolveLocalized($catalogRecipe, $locale, $preferOriginal);
+
         $matchedCount = 0;
         $missingIngredients = [];
         $estimatedCost = 0.0;
         $detailedIngredients = [];
 
-        foreach ($catalogRecipe->ingredients ?? [] as $rawItem) {
+        foreach ($localized['ingredients'] as $rawItem) {
             $name = (string) ($rawItem['name'] ?? '');
+            $origName = (string) ($rawItem['original_name'] ?? $name);
             $qty = (float) ($rawItem['quantity'] ?? 0);
             $unit = (string) ($rawItem['unit'] ?? 'g');
             $displayQty = isset($rawItem['display_quantity']) ? (float) $rawItem['display_quantity'] : null;
@@ -102,6 +130,9 @@ class RecipeCatalogService
 
             $dual = $this->measureConverter->formatDualDisplay($qty, $unit, $name, $displayQty, $displayUnit);
             $matched = $this->findMatchingPantryIngredient($name, $unit, $pantry, $pantryByNormalized);
+            if ($matched === null && $origName !== $name) {
+                $matched = $this->findMatchingPantryIngredient($origName, $unit, $pantry, $pantryByNormalized);
+            }
 
             $itemCost = null;
             if ($matched !== null) {
@@ -119,6 +150,7 @@ class RecipeCatalogService
 
             $detailedIngredients[] = [
                 'name' => $name,
+                'original_name' => $origName,
                 'quantity' => $qty,
                 'unit' => $unit,
                 'display_quantity' => $displayQty,
@@ -151,18 +183,24 @@ class RecipeCatalogService
      *
      * @return array{recipe: Recipe, created_ingredients_count: int, reused_ingredients_count: int}
      */
-    public function importToUser(User $user, CatalogRecipe $catalogRecipe): array
-    {
-        return DB::transaction(function () use ($user, $catalogRecipe) {
+    public function importToUser(
+        User $user,
+        CatalogRecipe $catalogRecipe,
+        ?string $locale = 'pt-BR',
+        bool $preferOriginal = false
+    ): array {
+        return DB::transaction(function () use ($user, $catalogRecipe, $locale, $preferOriginal) {
             $pantry = $user->ingredients()->get();
             $pantryByNormalized = [];
             foreach ($pantry as $ing) {
                 $pantryByNormalized[$this->normalizeText($ing->name)][] = $ing;
             }
 
+            $localized = $this->translationService->resolveLocalized($catalogRecipe, $locale, $preferOriginal);
+
             $notesParts = [];
-            if (!empty($catalogRecipe->instructions)) {
-                $notesParts[] = "Modo de Preparo:\n" . $catalogRecipe->instructions;
+            if (!empty($localized['instructions'])) {
+                $notesParts[] = "Modo de Preparo:\n" . $localized['instructions'];
             }
             $notesParts[] = "Importado do Catálogo ({$catalogRecipe->category})";
             if (!empty($catalogRecipe->source_url)) {
@@ -171,8 +209,8 @@ class RecipeCatalogService
 
             $recipe = Recipe::create([
                 'user_id' => $user->id,
-                'name' => $catalogRecipe->title,
-                'description' => $catalogRecipe->description,
+                'name' => $localized['title'],
+                'description' => $localized['description'],
                 'yield_quantity' => max(1, (float) $catalogRecipe->yield_quantity),
                 'yield_unit' => $catalogRecipe->yield_unit ?: 'porções',
                 'prep_time_minutes' => max(0, (int) $catalogRecipe->prep_time_minutes),
@@ -183,8 +221,9 @@ class RecipeCatalogService
             $reusedCount = 0;
             $linkedIngredientIds = [];
 
-            foreach ($catalogRecipe->ingredients ?? [] as $rawItem) {
+            foreach ($localized['ingredients'] as $rawItem) {
                 $name = trim((string) ($rawItem['name'] ?? ''));
+                $origName = trim((string) ($rawItem['original_name'] ?? $name));
                 if ($name === '') {
                     continue;
                 }
@@ -197,6 +236,9 @@ class RecipeCatalogService
                     : null;
 
                 $matched = $this->findMatchingPantryIngredient($name, $unit, $pantry, $pantryByNormalized);
+                if ($matched === null && $origName !== $name) {
+                    $matched = $this->findMatchingPantryIngredient($origName, $unit, $pantry, $pantryByNormalized);
+                }
 
                 if ($matched !== null) {
                     $reusedCount++;
@@ -268,6 +310,14 @@ class RecipeCatalogService
             $query->where('category', (string) $filters['category']);
         }
 
+        if (!empty($filters['language'])) {
+            $query->where('language', (string) $filters['language']);
+        }
+
+        if (!empty($filters['source'])) {
+            $query->where('source', (string) $filters['source']);
+        }
+
         if (!empty($filters['difficulty'])) {
             $query->where('difficulty', (string) $filters['difficulty']);
         }
@@ -285,8 +335,19 @@ class RecipeCatalogService
         $searchTerm = !empty($filters['q']) ? $this->normalizeText((string) $filters['q']) : '';
         $ingredientFilter = !empty($filters['ingredient']) ? $this->normalizeText((string) $filters['ingredient']) : '';
         $tagsFilter = $this->normalizeTagsFilter($filters['tags'] ?? []);
+        $translationStatus = !empty($filters['translation_status']) ? (string) $filters['translation_status'] : null;
+        $targetLocale = $this->translationService->normalizeLocale($filters['locale'] ?? 'pt-BR');
 
-        return $recipes->filter(function (CatalogRecipe $recipe) use ($searchTerm, $ingredientFilter, $tagsFilter) {
+        return $recipes->filter(function (CatalogRecipe $recipe) use ($searchTerm, $ingredientFilter, $tagsFilter, $translationStatus, $targetLocale) {
+            $localized = $this->translationService->resolveLocalized($recipe, $targetLocale, false);
+
+            if ($translationStatus === 'translated' && !$localized['has_requested_translation']) {
+                return false;
+            }
+            if ($translationStatus === 'untranslated' && $localized['has_requested_translation']) {
+                return false;
+            }
+
             if ($searchTerm !== '') {
                 $haystackParts = [
                     $recipe->title,
@@ -294,6 +355,10 @@ class RecipeCatalogService
                     $recipe->category,
                     implode(' ', $recipe->vibe_tags ?? []),
                     implode(' ', array_column($recipe->ingredients ?? [], 'name')),
+                    $localized['title'],
+                    $localized['description'] ?? '',
+                    implode(' ', $localized['vibe_tags'] ?? []),
+                    implode(' ', array_column($localized['ingredients'] ?? [], 'name')),
                 ];
                 $haystack = $this->normalizeText(implode(' ', $haystackParts));
                 if (!str_contains($haystack, $searchTerm)) {
@@ -302,14 +367,18 @@ class RecipeCatalogService
             }
 
             if ($ingredientFilter !== '') {
-                $ingredientNames = $this->normalizeText(implode(' ', array_column($recipe->ingredients ?? [], 'name')));
+                $ingredientNames = $this->normalizeText(implode(' ', array_merge(
+                    array_column($recipe->ingredients ?? [], 'name'),
+                    array_column($localized['ingredients'] ?? [], 'name')
+                )));
                 if (!str_contains($ingredientNames, $ingredientFilter)) {
                     return false;
                 }
             }
 
             if (!empty($tagsFilter)) {
-                $recipeTags = array_map(fn ($t) => $this->normalizeText((string) $t), $recipe->vibe_tags ?? []);
+                $allTags = array_merge($recipe->vibe_tags ?? [], $localized['vibe_tags'] ?? []);
+                $recipeTags = array_map(fn ($t) => $this->normalizeText((string) $t), $allTags);
                 $hasMatch = false;
                 foreach ($tagsFilter as $wanted) {
                     foreach ($recipeTags as $rt) {

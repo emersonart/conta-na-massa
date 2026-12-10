@@ -218,13 +218,20 @@ php artisan catalog:sync --source=cooklang --path="/caminho/para/receitas-cook"
 | Flag `--source=` | Adaptador | Origem / Protocolo | Opções principais | Licença registrada |
 | :--- | :--- | :--- | :--- | :--- |
 | `local` | `LocalJsonSource` | `database/data/catalog_recipes.json` (ou `--path=`) | `--path=` | `MIT` |
-| `remote-json` | `RemoteJsonSource` | Qualquer URL JSON no Padrão 1 | `--url=` (ou `RECIPE_CATALOG_SOURCE_URL`) | Conforme JSON (`MIT` padrão) |
-| `cooklang` | `CooklangSource` | Arquivo `.cook` ou diretório local | `--path=` | Conforme metadado (`MIT` padrão) |
+| `remote-json` | `RemoteJsonSource` | Qualquer URL JSON no Padrão 1 | `--url=` (ou `RECIPE_CATALOG_SOURCE_URL`), `--translate=` | Conforme JSON (`MIT` padrão) |
+| `cooklang` | `CooklangSource` | Arquivo `.cook` ou diretório local | `--path=`, `--translate=` | Conforme metadado (`MIT` padrão) |
 | `wikilivros` | `WikilivrosSource` | `https://pt.wikibooks.org/w/api.php` (`Categoria:{category}`) | `--category=` (ex.: `Bolos`, `Doces`), `--limit=` | `CC BY-SA 4.0` |
 | `afrodite` | `AfroditeJsonSource` | `adrianosferreira/afrodite.json` (GitHub Raw) | `--url=`, `--filter=` (CSV ou `all`), `--limit=` | `Community Dataset (GitHub)` |
-| `themealdb` | `TheMealDbSource` | `https://www.themealdb.com/api/json/v1/1` | `--category=` (ex.: `Dessert`), `--limit=` | `TheMealDB Public API` |
+| `themealdb` | `TheMealDbSource` | `https://www.themealdb.com/api/json/v1/1` | `--category=` (ex.: `Dessert`), `--limit=`, `--translate=` | `TheMealDB Public API` |
 
 > **Dica sobre `afrodite`**: por padrão, o adaptador filtra títulos ligados ao foco do Conta na Massa (`bolo,brigadeiro,brownie,torta,pao,pudim,cookie,coxinha,empada,mousse,doce,quiche,esfiha,sonho,pave,trufa,beijinho,palha,cupcake,rocambole`). Para importar sem filtro temático, passe `--filter=all`.
+
+### Tradução Híbrida Multi-Idioma (Preservando o Original)
+Fontes em outro idioma (ex.: `themealdb` em `en`, ou receitas JSON/Schema.org com `inLanguage`) mantêm os campos originais intactos e salvam traduções localizadas em `translations` (`pt-BR`, `en`, `es`):
+- **Na ingestão**: adicione `--translate=pt-BR` ao `catalog:sync` ou `catalog:import-url`.
+- **Em lote posterior**: execute `php artisan catalog:translate --to=pt-BR --source=themealdb`.
+- **Sob demanda na UI**: clique em **"Traduzir para PT-BR"** no modal de detalhes em `/catalog` (`POST /api/v1/catalog/recipes/{id}/translate`), alternando livremente entre a versão traduzida e o original.
+- **Provedores aceitos**: usa automaticamente o provedor de IA configurado em `AI_PROVIDER` (`OpenAI`, `Gemini`, `Anthropic`, `OpenRouter`) ou, como alternativa gratuita/self-hosted, `LIBRETRANSLATE_URL` + glossário culinário embutido.
 
 ---
 

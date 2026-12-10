@@ -135,6 +135,7 @@ class AfroditeJsonSource implements RecipeSourceInterface
             vibeTags: $vibeTags,
             ingredients: $ingredients,
             instructions: $instructions,
+            language: 'pt-BR',
         );
     }
 

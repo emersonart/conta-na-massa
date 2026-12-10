@@ -131,6 +131,7 @@ class CooklangSource implements RecipeSourceInterface
             vibeTags: $vibeTags,
             ingredients: array_values($ingredientsMap),
             instructions: implode("\n", $instructionLines),
+            language: (string) ($metadata['language'] ?? $metadata['idioma'] ?? 'pt-BR'),
         );
     }
 

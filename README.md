@@ -69,8 +69,11 @@ php artisan catalog:sync --source=wikilivros --category="Doces" --limit=15
 # 3. Base comunitária Afrodite.json (GitHub — com filtro temático padrão)
 php artisan catalog:sync --source=afrodite --limit=20
 
-# 4. TheMealDB (API pública gratuita — sobremesas internacionais)
-php artisan catalog:sync --source=themealdb --category="Dessert" --limit=15
+# 4. TheMealDB (API pública gratuita — sobremesas internacionais, opcionalmente traduzindo na importação)
+php artisan catalog:sync --source=themealdb --category="Dessert" --limit=15 --translate=pt-BR
+
+# Traduzir em lote receitas já importadas de outro idioma (mantendo o texto original)
+php artisan catalog:translate --to=pt-BR --source=themealdb
 
 # 5. JSON remoto próprio, arquivos Cooklang (.cook) ou URL pública Schema.org JSON-LD
 php artisan catalog:sync --source=remote-json --url="https://seu-repo.com/catalog_recipes.json"

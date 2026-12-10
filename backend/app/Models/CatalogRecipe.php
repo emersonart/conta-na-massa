@@ -16,6 +16,7 @@ class CatalogRecipe extends Model
         'source_id',
         'source_url',
         'license',
+        'language',
         'content_hash',
         'title',
         'description',
@@ -28,6 +29,7 @@ class CatalogRecipe extends Model
         'vibe_tags',
         'ingredients',
         'instructions',
+        'translations',
         'is_active',
         'synced_at',
     ];
@@ -39,6 +41,7 @@ class CatalogRecipe extends Model
             'prep_time_minutes' => 'integer',
             'vibe_tags' => 'array',
             'ingredients' => 'array',
+            'translations' => 'array',
             'is_active' => 'boolean',
             'synced_at' => 'datetime',
         ];

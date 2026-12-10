@@ -116,6 +116,7 @@ export interface AiUserProfile {
 
 export interface CatalogIngredient {
   name: string;
+  original_name?: string;
   quantity: number;
   unit: UnitType;
   display_quantity?: number | null;
@@ -131,12 +132,25 @@ export interface CatalogIngredient {
   estimated_subtotal_brl?: number | null;
 }
 
+export interface CatalogRecipeOriginal {
+  title: string;
+  description?: string | null;
+  instructions: string;
+  vibe_tags: string[];
+  ingredients: CatalogIngredient[];
+}
+
 export interface CatalogRecipe {
   id: string;
   slug: string;
   source: string;
   source_url?: string | null;
   license: string;
+  language: string;
+  display_language: string;
+  is_translated: boolean;
+  available_translations: string[];
+  has_requested_translation?: boolean;
   title: string;
   description?: string | null;
   category: string;
@@ -148,6 +162,7 @@ export interface CatalogRecipe {
   vibe_tags: string[];
   ingredients: CatalogIngredient[];
   instructions: string;
+  original?: CatalogRecipeOriginal | null;
   synced_at?: string | null;
 }
 
@@ -162,4 +177,6 @@ export interface CatalogPantryPreview {
 export interface CatalogFacets {
   categories: string[];
   vibe_tags: string[];
+  languages: string[];
+  sources: string[];
 }

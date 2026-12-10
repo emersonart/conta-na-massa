@@ -61,6 +61,7 @@ Route::middleware(['auth:sanctum', 'sentry.user'])->group(function () {
     // Shared Recipe Catalog & Import
     Route::get('/catalog/recipes', [CatalogRecipeController::class, 'index']);
     Route::get('/catalog/recipes/{catalogRecipe}', [CatalogRecipeController::class, 'show']);
+    Route::post('/catalog/recipes/{catalogRecipe}/translate', [CatalogRecipeController::class, 'translate'])->middleware('throttle:15,1');
     Route::post('/catalog/recipes/{catalogRecipe}/import', [CatalogRecipeController::class, 'import']);
 
     // Cost Settings & Pricing Configuration

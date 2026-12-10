@@ -249,11 +249,14 @@ Converte medidas formais ou informais para a unidade base com exibição dupla.
 ## 7. Catálogo Compartilhado de Receitas (`/api/v1/catalog`)
 
 ### `GET /api/v1/catalog/recipes`
-Busca paginada no catálogo oficial com facetas (`categories`, `vibe_tags`).
-- **Query Params**: `q`, `category`, `tags` (CSV), `ingredient`, `max_prep_minutes`, `difficulty`, `cost_tier`, `page`, `per_page`.
+Busca paginada no catálogo oficial com facetas (`categories`, `vibe_tags`, `languages`, `sources`).
+- **Query Params**: `q`, `category`, `tags` (CSV), `ingredient`, `max_prep_minutes`, `language`, `source`, `translation_status` (`translated`/`untranslated`), `locale` (padrão `pt-BR`), `difficulty`, `cost_tier`, `page`, `per_page`.
 
 ### `GET /api/v1/catalog/recipes/{id}`
-Retorna os detalhes da receita do catálogo junto com `pantry_preview` cruzado com a despensa do usuário autenticado.
+Retorna os detalhes da receita do catálogo (localizada para `locale` ou no idioma original quando `?original=true`) junto com `pantry_preview` cruzado com a despensa do usuário autenticado e o bloco `original` quando houver tradução salva.
+
+### `POST /api/v1/catalog/recipes/{id}/translate`
+Traduz sob demanda uma receita do catálogo para `target_locale` (padrão `pt-BR`) preservando os campos originais em `catalog_recipes`, utilizando o provedor de IA configurado (`AI_PROVIDER`) ou fallback `LIBRETRANSLATE_URL` + glossário culinário. Retorna `503` se nenhum provedor de tradução estiver configurado.
 
 ### `POST /api/v1/catalog/recipes/{id}/import`
-Importa a receita do catálogo para as fichas técnicas do usuário (`recipes`), reaproveitando insumos existentes na despensa e criando apenas os faltantes (`201 Created`).
+Importa a receita do catálogo para as fichas técnicas do usuário (`recipes`), reaproveitando insumos existentes na despensa e criando apenas os faltantes (`201 Created`). Aceita `locale` e `original` (booleano) no corpo da requisição.

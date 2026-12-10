@@ -24,6 +24,7 @@ readonly class CatalogRecipeData
         public array $ingredients,
         public string $instructions,
         public bool $isActive = true,
+        public string $language = 'pt-BR',
     ) {}
 
     public function toArray(): array
@@ -34,6 +35,7 @@ readonly class CatalogRecipeData
             'source_id' => $this->sourceId,
             'source_url' => $this->sourceUrl,
             'license' => $this->license,
+            'language' => $this->language,
             'title' => trim($this->title),
             'description' => $this->description !== null ? trim($this->description) : null,
             'category' => trim($this->category),

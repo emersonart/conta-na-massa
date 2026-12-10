@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Mail, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
+import { Badge } from '../components/ui/Badge';
+import { AiCredentialsModal } from '../components/vibe/AiCredentialsModal';
+import { useAiStore } from '../stores/aiStore';
 import { useAuthStore } from '../stores/authStore';
 import { openCookiePreferences } from '../analytics/consent';
 import { trackEvent } from '../analytics/umami';
@@ -18,6 +21,8 @@ function getErrorMessage(error: any): string {
 
 export const AccountPage: React.FC = () => {
   const { user, setUser } = useAuthStore();
+  const { credentials, aiRuntime, fetchCredentials } = useAiStore();
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.pending_email || user?.email || '');
   const [profilePassword, setProfilePassword] = useState('');
@@ -37,6 +42,10 @@ export const AccountPage: React.FC = () => {
       setEmail(user.pending_email || user.email);
     }
   }, [user]);
+
+  useEffect(() => {
+    fetchCredentials();
+  }, []);
 
   const updateProfile = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -179,6 +188,36 @@ export const AccountPage: React.FC = () => {
 
       <Card className="bg-white border border-[#E5DDD0] shadow-warm" variant="elevated">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-[#212529] font-heading text-base">Credenciais de IA (Modo Vibe)</h3>
+              {aiRuntime?.source === 'user' ? (
+                <Badge variant="sage" size="sm">Chave própria ativa</Badge>
+              ) : (
+                <Badge variant="neutral" size="sm">Padrão do sistema</Badge>
+              )}
+            </div>
+            <p className="text-xs text-[#495057] leading-relaxed">
+              {aiRuntime?.source === 'user'
+                ? `Provedor ativo: ${aiRuntime.provider} (${aiRuntime.model || 'modelo padrão'})${credentials?.key_hint ? ` · Chave ${credentials.key_hint}` : ''}.`
+                : 'Conecte sua própria chave OpenAI-compatible (OpenRouter, Groq, DeepSeek, etc.), Anthropic ou Google Gemini com criptografia em repouso.'}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsAiModalOpen(true)}
+            className="shrink-0 self-start sm:self-auto"
+            leftIcon={<KeyRound className="w-4 h-4 text-[#E85D04]" />}
+          >
+            Configurar IA
+          </Button>
+        </div>
+      </Card>
+
+      <Card className="bg-white border border-[#E5DDD0] shadow-warm" variant="elevated">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h3 className="font-bold text-[#212529] font-heading text-base">Privacidade e cookies (LGPD)</h3>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
@@ -190,6 +229,11 @@ export const AccountPage: React.FC = () => {
           </Button>
         </div>
       </Card>
+
+      <AiCredentialsModal
+        isOpen={isAiModalOpen}
+        onClose={() => setIsAiModalOpen(false)}
+      />
     </div>
   );
 };

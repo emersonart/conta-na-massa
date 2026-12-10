@@ -60,6 +60,11 @@ class CatalogTranslationTest extends TestCase
                 return 'fake-ai';
             }
 
+            public function getModel(): string
+            {
+                return 'fake-model';
+            }
+
             public function generateResponse(string $systemPrompt, array $messages, array $tools = []): array
             {
                 $this->calls++;
@@ -238,6 +243,11 @@ class CatalogTranslationTest extends TestCase
                 return 'fake-ai';
             }
 
+            public function getModel(): string
+            {
+                return 'fake-model';
+            }
+
             public function generateResponse(string $systemPrompt, array $messages, array $tools = []): array
             {
                 return [
@@ -302,5 +312,49 @@ class CatalogTranslationTest extends TestCase
         $this->artisan('catalog:translate', ['--to' => 'pt-BR', '--source' => 'themealdb'])
             ->expectsOutputToContain('1 traduzida(s), 1 ignorada(s)/em cache')
             ->assertExitCode(0);
+    }
+
+    public function test_translate_endpoint_uses_authenticated_users_byok_credentials(): void
+    {
+        Config::set('services.ai', []);
+        Config::set('services.recipe_catalog.libretranslate_url', null);
+
+        $user = User::factory()->create();
+        $user->aiCredential()->create([
+            'is_active' => true,
+            'preset' => 'anthropic',
+            'protocol' => 'anthropic',
+            'base_url' => 'https://api.anthropic.com/v1',
+            'model' => 'claude-3-5-haiku-20241022',
+            'api_key_encrypted' => 'sk-ant-user-byok-key-1234',
+        ]);
+
+        Http::fake([
+            'https://api.anthropic.com/v1/messages' => Http::response([
+                'content' => [[
+                    'type' => 'text',
+                    'text' => json_encode([
+                        'title' => 'Bolo de Maçã BYOK',
+                        'description' => 'Traduzido com chave própria.',
+                        'instructions' => 'Misture tudo e asse.',
+                        'vibe_tags' => ['sobremesa'],
+                        'ingredients' => [
+                            ['original_name' => 'Flour', 'name' => 'Farinha de trigo'],
+                            ['original_name' => 'Butter', 'name' => 'Manteiga'],
+                            ['original_name' => 'Baking Powder', 'name' => 'Fermento em pó'],
+                        ],
+                    ], JSON_UNESCAPED_UNICODE),
+                ]],
+            ], 200),
+        ]);
+
+        Sanctum::actingAs($user);
+        $recipe = $this->createEnglishCatalogRecipe();
+
+        $this->postJson("/api/v1/catalog/recipes/{$recipe->id}/translate", [
+            'target_locale' => 'pt-BR',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.title', 'Bolo de Maçã BYOK')
+            ->assertJsonPath('meta.translator', 'ai');
     }
 }

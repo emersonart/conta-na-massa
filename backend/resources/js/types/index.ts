@@ -180,3 +180,75 @@ export interface CatalogFacets {
   languages: string[];
   sources: string[];
 }
+
+export type AiProtocol = 'openai_compatible' | 'anthropic' | 'gemini';
+
+export interface AiProtocolOption {
+  id: AiProtocol;
+  label: string;
+  requires_base_url: boolean;
+}
+
+export interface AiPresetOption {
+  id: string;
+  name: string;
+  description: string;
+  protocol: AiProtocol;
+  base_url: string | null;
+  default_model: string;
+  docs_url: string | null;
+}
+
+export interface AiCredentialSettings {
+  is_active: boolean;
+  preset: string;
+  protocol: AiProtocol;
+  base_url: string | null;
+  model: string;
+  has_api_key: boolean;
+  key_hint: string | null;
+  last_verified_at: string | null;
+}
+
+export interface AiRuntimeInfo {
+  source: 'user' | 'system';
+  provider: string;
+  preset: string;
+  protocol: AiProtocol;
+  model: string;
+}
+
+export interface AiSecurityInfo {
+  cipher: string;
+  key_returned_to_client: boolean;
+  https_only: boolean;
+  ssrf_protection: boolean;
+  isolated_per_user: boolean;
+}
+
+export interface AiCredentialsPayload {
+  is_active: boolean;
+  preset: string;
+  protocol: AiProtocol;
+  base_url: string | null;
+  model: string;
+  api_key?: string;
+}
+
+export interface AiModelOption {
+  id: string;
+  label: string;
+}
+
+export interface AiCredentialsResponse {
+  message?: string;
+  credential: AiCredentialSettings;
+  presets: AiPresetOption[];
+  protocols: AiProtocolOption[];
+  system_default: {
+    provider: string;
+    model: string;
+  };
+  ai_runtime: AiRuntimeInfo;
+  security: AiSecurityInfo;
+}

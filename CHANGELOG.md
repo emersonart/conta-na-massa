@@ -24,6 +24,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Calculadora de preço de venda e margens de lucro customizáveis (overhead, mão de obra, margem líquida).
 - Modo "Vibe": Chat com IA especialista culinário e guardrails de segurança contra prompt injection.
 - Suporte multi-provider de IA (OpenAI, Anthropic, Gemini, OpenRouter) configurável via `AI_PROVIDER`.
+- Credenciais próprias de IA por usuário (BYOK) no Modo Vibe e em Minha Conta, com presets facilitadores (OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Together AI) e configuração manual (`openai_compatible`, `anthropic`, `gemini`), armazenamento criptografado em repouso, mascaramento de chave, proteção anti-SSRF e teste de conexão.
 - Memória de perfil de preferências culinárias com retenção de 30 dias.
 - Interface React com paleta gastronômica (#E85D04 / #2D6A4F / Neutros Trigo) e tipografia numérica tabular.
 - Documentação completa: README, ARCHITECTURE, API, SECURITY, CONTRIBUTING.

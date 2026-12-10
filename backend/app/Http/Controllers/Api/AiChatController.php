@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\AiChatRequest;
 use App\Models\AiConversation;
 use App\Services\AiChatService;
+use App\Services\AiProviderFactory;
 use App\Services\AiUserProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class AiChatController extends Controller
 {
     protected AiChatService $chatService;
+
     protected AiUserProfileService $profileService;
 
     public function __construct(AiChatService $chatService, AiUserProfileService $profileService)
@@ -32,12 +34,15 @@ class AiChatController extends Controller
         $sessionId = $request->input('session_id');
 
         // Check if client explicitly asks for non-streamed JSON
-        if ($request->header('Accept') === 'application/json' && !$request->boolean('stream', true)) {
+        if ($request->header('Accept') === 'application/json' && ! $request->boolean('stream', true)) {
             $result = $this->chatService->handleUserMessage($user, $message, $sessionId);
+
             return response()->json($result);
         }
 
         return response()->stream(function () use ($user, $message, $sessionId) {
+            @set_time_limit(210);
+
             // Disable output buffering for real-time flushing
             while (ob_get_level() > 0) {
                 ob_end_clean();
@@ -82,7 +87,8 @@ class AiChatController extends Controller
             ->unique('session_id')
             ->map(function ($msg) {
                 // Generate a short title from the first message or latest message
-                $title = mb_substr($msg->content, 0, 40) . (mb_strlen($msg->content) > 40 ? '...' : '');
+                $title = mb_substr($msg->content, 0, 40).(mb_strlen($msg->content) > 40 ? '...' : '');
+
                 return [
                     'session_id' => $msg->session_id,
                     'title' => $title,
@@ -94,7 +100,7 @@ class AiChatController extends Controller
             ->values();
 
         return response()->json([
-            'sessions' => $sessions
+            'sessions' => $sessions,
         ]);
     }
 
@@ -107,7 +113,7 @@ class AiChatController extends Controller
         $sessionId = $request->input('session_id');
 
         $messages = [];
-        
+
         if ($sessionId) {
             $messages = AiConversation::where('user_id', $user->id)
                 ->where('session_id', $sessionId)
@@ -118,11 +124,13 @@ class AiChatController extends Controller
         }
 
         $profile = $this->profileService->getProfile($user);
+        $runtime = AiProviderFactory::activeSummaryForUser($user);
 
         return response()->json([
             'messages' => $messages,
             'user_profile' => $profile,
-            'active_provider' => env('AI_PROVIDER', 'gemini'),
+            'active_provider' => $runtime['provider'],
+            'ai_runtime' => $runtime,
         ]);
     }
 

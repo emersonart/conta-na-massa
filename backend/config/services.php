@@ -43,4 +43,28 @@ return [
         'libretranslate_api_key' => env('LIBRETRANSLATE_API_KEY'),
     ],
 
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'openai'),
+        'allow_local_endpoints' => filter_var(env('AI_ALLOW_LOCAL_ENDPOINTS', false), FILTER_VALIDATE_BOOLEAN),
+        'openai' => [
+            'key' => env('OPENAI_API_KEY'),
+            'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
+            'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+        ],
+        'anthropic' => [
+            'key' => env('ANTHROPIC_API_KEY'),
+            'base_url' => env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1'),
+            'model' => env('ANTHROPIC_MODEL', 'claude-3-5-haiku-20241022'),
+        ],
+        'gemini' => [
+            'key' => env('GEMINI_API_KEY'),
+            'model' => env('GEMINI_MODEL', 'gemini-2.0-flash'),
+        ],
+        'openrouter' => [
+            'key' => env('OPENROUTER_API_KEY'),
+            'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
+            'model' => env('OPENROUTER_MODEL', 'openai/gpt-4o-mini'),
+        ],
+    ],
+
 ];

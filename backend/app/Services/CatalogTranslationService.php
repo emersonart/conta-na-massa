@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CatalogRecipe;
+use App\Models\User;
 use App\Services\AiProviders\AiProviderInterface;
 use App\Services\CatalogSources\SafeUrlValidator;
 use Illuminate\Support\Facades\Http;
@@ -112,9 +113,9 @@ class CatalogTranslationService
         return substr($clean, 0, 10);
     }
 
-    public function hasTranslationProvider(): bool
+    public function hasTranslationProvider(?User $user = null): bool
     {
-        return $this->hasConfiguredAiProvider() || $this->hasLibreTranslate();
+        return $this->hasConfiguredAiProvider($user) || $this->hasLibreTranslate();
     }
 
     /**
@@ -122,8 +123,12 @@ class CatalogTranslationService
      *
      * @return array{status: string, locale: string, translator?: string, recipe: CatalogRecipe}
      */
-    public function translate(CatalogRecipe $recipe, string $targetLocale = 'pt-BR', bool $force = false): array
-    {
+    public function translate(
+        CatalogRecipe $recipe,
+        string $targetLocale = 'pt-BR',
+        bool $force = false,
+        ?User $user = null
+    ): array {
         $locale = $this->normalizeLocale($targetLocale);
         $originalLang = $this->normalizeLocale($recipe->language ?? 'pt-BR');
 
@@ -149,13 +154,13 @@ class CatalogTranslationService
         $translatorUsed = null;
         $lastError = null;
 
-        // 1. Primary path: configured AI provider
-        if ($this->hasConfiguredAiProvider()) {
+        // 1. Primary path: user BYOK AI credential or configured system AI provider
+        if ($this->hasConfiguredAiProvider($user)) {
             try {
-                $translatedPayload = $this->translateWithAi($recipe, $originalLang, $locale);
+                $translatedPayload = $this->translateWithAi($recipe, $originalLang, $locale, $user);
                 $translatorUsed = 'ai';
             } catch (Throwable $e) {
-                $lastError = $e->getMessage();
+                $lastError = AiErrorMessage::fromThrowable($e);
                 Log::warning('CatalogTranslationService: falha ao traduzir via IA', [
                     'recipe_id' => $recipe->id,
                     'locale' => $locale,
@@ -180,8 +185,10 @@ class CatalogTranslationService
         }
 
         if ($translatedPayload === null) {
-            $hint = 'Nenhum provedor de tradução configurado. Configure AI_PROVIDER + chave da API (OpenAI, Gemini, Anthropic ou OpenRouter) ou LIBRETRANSLATE_URL no .env.';
-            throw new RuntimeException($lastError ? "{$hint} Detalhe: {$lastError}" : $hint);
+            if ($lastError !== null) {
+                throw new RuntimeException($lastError);
+            }
+            throw new RuntimeException('Nenhum provedor de tradução configurado. Configure suas credenciais de IA no Modo Vibe ou LIBRETRANSLATE_URL no .env.');
         }
 
         $translatedPayload['translated_at'] = now()->toISOString();
@@ -260,9 +267,9 @@ class CatalogTranslationService
         ];
     }
 
-    private function translateWithAi(CatalogRecipe $recipe, string $sourceLang, string $targetLocale): array
+    private function translateWithAi(CatalogRecipe $recipe, string $sourceLang, string $targetLocale, ?User $user = null): array
     {
-        $provider = $this->resolveAiProvider();
+        $provider = $this->resolveAiProvider($user);
         $targetName = self::SUPPORTED_LOCALES[$targetLocale] ?? $targetLocale;
 
         $ingredientNames = array_values(array_filter(array_map(
@@ -435,9 +442,24 @@ PROMPT;
         return strtolower(explode('-', $locale)[0]);
     }
 
-    private function hasConfiguredAiProvider(): bool
+    private function hasUserAiCredential(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        $credential = $user->aiCredential()->first();
+
+        return $credential !== null && $credential->is_active && $credential->hasApiKey();
+    }
+
+    private function hasConfiguredAiProvider(?User $user = null): bool
     {
         if ($this->aiProvider !== null || app()->bound(AiProviderInterface::class)) {
+            return true;
+        }
+
+        if ($this->hasUserAiCredential($user)) {
             return true;
         }
 
@@ -456,7 +478,7 @@ PROMPT;
         return filled(config('services.recipe_catalog.libretranslate_url'));
     }
 
-    private function resolveAiProvider(): AiProviderInterface
+    private function resolveAiProvider(?User $user = null): AiProviderInterface
     {
         if ($this->aiProvider !== null) {
             return $this->aiProvider;
@@ -464,6 +486,10 @@ PROMPT;
 
         if (app()->bound(AiProviderInterface::class)) {
             return app(AiProviderInterface::class);
+        }
+
+        if ($this->hasUserAiCredential($user)) {
+            return AiProviderFactory::forUser($user);
         }
 
         return AiProviderFactory::make();

@@ -1,9 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AiChatController;
+use App\Http\Controllers\Api\AiCredentialsController;
 use App\Http\Controllers\Api\AiProfileController;
 use App\Http\Controllers\Api\AiUsageController;
-use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogRecipeController;
 use App\Http\Controllers\Api\CostSettingsController;
@@ -76,5 +77,10 @@ Route::middleware(['auth:sanctum', 'sentry.user'])->group(function () {
         Route::get('/history', [AiChatController::class, 'history']);
         Route::get('/profile', [AiProfileController::class, 'show']);
         Route::delete('/history', [AiChatController::class, 'clearHistory']);
+        Route::get('/credentials', [AiCredentialsController::class, 'show']);
+        Route::put('/credentials', [AiCredentialsController::class, 'update'])->middleware('throttle:10,1');
+        Route::post('/credentials/test', [AiCredentialsController::class, 'test'])->middleware('throttle:10,1');
+        Route::post('/credentials/models', [AiCredentialsController::class, 'models'])->middleware('throttle:15,1');
+        Route::delete('/credentials', [AiCredentialsController::class, 'destroy'])->middleware('throttle:10,1');
     });
 });

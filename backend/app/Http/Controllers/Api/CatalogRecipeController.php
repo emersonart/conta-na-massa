@@ -91,7 +91,7 @@ class CatalogRecipeController extends Controller
         $force = (bool) ($validated['force'] ?? false);
 
         try {
-            $result = $this->translationService->translate($catalogRecipe, $targetLocale, $force);
+            $result = $this->translationService->translate($catalogRecipe, $targetLocale, $force, $request->user());
         } catch (RuntimeException $e) {
             return response()->json([
                 'message' => $e->getMessage(),

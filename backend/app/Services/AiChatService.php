@@ -14,6 +14,7 @@ use Generator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AiChatService
 {
@@ -53,7 +54,7 @@ class AiChatService
     /**
      * Persist an AI usage log entry. Extracted to avoid duplication across the agentic loop.
      */
-    private function logUsage(string $userId, string $sessionId, array $usage): void
+    private function logUsage(string $userId, string $sessionId, array $usage, ?string $model = null): void
     {
         $p = (int) ($usage['prompt_tokens'] ?? 0);
         $c = (int) ($usage['completion_tokens'] ?? 0);
@@ -62,13 +63,13 @@ class AiChatService
         }
         $costBrl = (($p / 1_000_000 * 0.15) + ($c / 1_000_000 * 0.60)) * 5.50;
         AiUsageLog::create([
-            'user_id'           => $userId,
-            'session_id'        => $sessionId,
-            'model'             => config('services.ai.openai.model', 'gpt-4o-mini'),
-            'prompt_tokens'     => $p,
+            'user_id' => $userId,
+            'session_id' => $sessionId,
+            'model' => $model ?: (string) config('services.ai.openai.model', 'gpt-4o-mini'),
+            'prompt_tokens' => $p,
             'completion_tokens' => $c,
-            'total_tokens'      => $p + $c,
-            'cost_brl'          => $costBrl,
+            'total_tokens' => $p + $c,
+            'cost_brl' => $costBrl,
         ]);
     }
 
@@ -76,28 +77,28 @@ class AiChatService
      * Build the OpenAI-format assistant message that contains tool_calls,
      * plus the corresponding tool result messages.
      *
-     * @param array $toolCalls  Raw tool call chunks (id, name, arguments)
-     * @param array $results    Parallel array of ['tool_call_id' => ..., 'result' => JSON string]
+     * @param  array  $toolCalls  Raw tool call chunks (id, name, arguments)
+     * @param  array  $results  Parallel array of ['tool_call_id' => ..., 'result' => JSON string]
      */
     private function buildToolRoundTripMessages(array $toolCalls, array $results): array
     {
         $assistantMsg = [
-            'role'       => 'assistant',
-            'content'    => null,
-            'tool_calls' => array_map(fn($tc) => [
-                'id'       => $tc['id'] ?? ('call_' . $tc['name']),
-                'type'     => 'function',
+            'role' => 'assistant',
+            'content' => null,
+            'tool_calls' => array_map(fn ($tc) => [
+                'id' => $tc['id'] ?? ('call_'.$tc['name']),
+                'type' => 'function',
                 'function' => [
-                    'name'      => $tc['name'],
+                    'name' => $tc['name'],
                     'arguments' => json_encode($tc['arguments'], JSON_UNESCAPED_UNICODE),
                 ],
             ], $toolCalls),
         ];
 
-        $toolMessages = array_map(fn($r) => [
-            'role'         => 'tool',
+        $toolMessages = array_map(fn ($r) => [
+            'role' => 'tool',
             'tool_call_id' => $r['tool_call_id'],
-            'content'      => $r['result'],
+            'content' => $r['result'],
         ], $results);
 
         return array_merge([$assistantMsg], $toolMessages);
@@ -117,7 +118,7 @@ class AiChatService
         // NOTE: PHP generators can't yield from helper methods directly.
         // We return data and let the caller yield — see usage in handleUserMessageStream.
         $executed = [];
-        $results  = [];
+        $results = [];
 
         foreach ($toolCalls as $tc) {
             $actionResult = $this->executeSingleAction($user, $tc['name'], $tc['arguments']);
@@ -125,20 +126,20 @@ class AiChatService
                 $executed[] = $actionResult;
             }
             $results[] = [
-                'tool_call_id' => $tc['id'] ?? ('call_' . $tc['name']),
-                'result'       => $actionResult
+                'tool_call_id' => $tc['id'] ?? ('call_'.$tc['name']),
+                'result' => $actionResult
                     ? json_encode($actionResult, JSON_UNESCAPED_UNICODE)
                     : json_encode(['status' => 'error', 'tool' => $tc['name'], 'message' => 'Ação falhou ou retornou null']),
-                'action'       => $actionResult, // kept so caller can yield the event
+                'action' => $actionResult, // kept so caller can yield the event
             ];
         }
 
         $roundTripMessages = $this->buildToolRoundTripMessages($toolCalls, $results);
 
         return [
-            'executed'           => $executed,
-            'results'            => $results,
-            'roundTripMessages'  => $roundTripMessages,
+            'executed' => $executed,
+            'results' => $results,
+            'roundTripMessages' => $roundTripMessages,
         ];
     }
 
@@ -149,10 +150,11 @@ class AiChatService
     private function toolCallFingerprint(array $toolCalls): string
     {
         $parts = array_map(
-            fn($tc) => $tc['name'] . ':' . json_encode($tc['arguments'] ?? [], JSON_UNESCAPED_UNICODE),
+            fn ($tc) => $tc['name'].':'.json_encode($tc['arguments'] ?? [], JSON_UNESCAPED_UNICODE),
             $toolCalls
         );
         sort($parts);
+
         return md5(implode('|', $parts));
     }
 
@@ -164,16 +166,17 @@ class AiChatService
         // Security check
         if ($this->detectPromptInjection($sanitizedInput)) {
             Log::warning('Tentativa de prompt injection detectada e bloqueada', [
-                'user_id'       => $user->id,
+                'user_id' => $user->id,
                 'input_preview' => mb_substr($sanitizedInput, 0, 100),
             ]);
 
             $this->saveMessage($user, $sessionId, 'user', $sanitizedInput, true);
-            $blockedReply = "⚠️ [Aviso de Segurança] Sua mensagem contém termos ou instruções que violam as diretrizes de segurança do sistema. Por favor, reformule sua dúvida focando em ingredientes, custos e receitas culinárias.";
+            $blockedReply = '⚠️ [Aviso de Segurança] Sua mensagem contém termos ou instruções que violam as diretrizes de segurança do sistema. Por favor, reformule sua dúvida focando em ingredientes, custos e receitas culinárias.';
             $this->saveMessage($user, $sessionId, 'assistant', $blockedReply, true);
 
             yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $blockedReply]];
             yield ['event' => 'done',  'data' => ['session_id' => $sessionId, 'actions_executed' => [], 'is_flagged' => true]];
+
             return;
         }
 
@@ -188,16 +191,17 @@ class AiChatService
             ->get(['role', 'content'])
             ->toArray();
 
-        $profile       = $this->profileService->getProfile($user);
-        $systemPrompt  = $this->buildSystemPrompt($user, $profile);
-        $tools         = $this->getToolDefinitions();
-        $provider      = AiProviderFactory::make();
+        $profile = $this->profileService->getProfile($user);
+        $systemPrompt = $this->buildSystemPrompt($user, $profile);
+        $tools = $this->getToolDefinitions();
+        $provider = AiProviderFactory::forUser($user);
 
         $accumulatedReply = '';
-        $executedActions  = [];
+        $hasAssistantContent = false;
+        $executedActions = [];
 
         // ── Phase 1: stream the first response ───────────────────────────────
-        $stream           = $provider->streamResponse($systemPrompt, $history, $tools);
+        $stream = $provider->streamResponse($systemPrompt, $history, $tools);
         $pendingToolCalls = [];
 
         foreach ($stream as $chunk) {
@@ -206,18 +210,22 @@ class AiChatService
             if ($type === 'text') {
                 $text = $chunk['content'] ?? '';
                 $accumulatedReply .= $text;
+                if (trim($text) !== '') {
+                    $hasAssistantContent = true;
+                }
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $text]];
 
             } elseif ($type === 'tool_call') {
                 $pendingToolCalls[] = $chunk;
 
             } elseif ($type === 'error') {
-                $errText = "\n\n⚠️ " . ($chunk['message'] ?? 'Erro desconhecido na API.');
+                $prefix = $accumulatedReply !== '' ? "\n\n" : '';
+                $errText = $prefix.'⚠️ '.($chunk['message'] ?? 'Houve um problema interno ao processar sua solicitação. Tente novamente em alguns instantes.');
                 $accumulatedReply .= $errText;
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $errText]];
 
             } elseif ($type === 'usage') {
-                $this->logUsage($user->id, $sessionId, $chunk);
+                $this->logUsage($user->id, $sessionId, $chunk, $provider->getModel());
             }
         }
 
@@ -225,21 +233,21 @@ class AiChatService
         // Runs only when the model requested tool calls.
         // Stops when: (a) model returns plain text only, (b) max iterations reached,
         // or (c) a cycle is detected (same tool+args fingerprint twice in a row).
-        $loopHistory         = $history;
-        $iteration           = 0;
-        $lastFingerprint     = null;
+        $loopHistory = $history;
+        $iteration = 0;
+        $lastFingerprint = null;
 
-        while (!empty($pendingToolCalls) && $iteration < self::MAX_TOOL_ITERATIONS) {
+        while (! empty($pendingToolCalls) && $iteration < self::MAX_TOOL_ITERATIONS) {
             $iteration++;
 
             // Cycle detection
             $fingerprint = $this->toolCallFingerprint($pendingToolCalls);
             if ($fingerprint === $lastFingerprint) {
                 Log::warning('Agentic loop: ciclo detectado, abortando', [
-                    'user_id'    => $user->id,
+                    'user_id' => $user->id,
                     'session_id' => $sessionId,
-                    'iteration'  => $iteration,
-                    'tools'      => array_column($pendingToolCalls, 'name'),
+                    'iteration' => $iteration,
+                    'tools' => array_column($pendingToolCalls, 'name'),
                 ]);
                 $cycleError = "\n\n⚠️ O assistente entrou em loop repetindo a mesma ação. Operação interrompida para evitar consumo excessivo de tokens. Por favor, tente novamente com mais detalhes.";
                 $accumulatedReply .= $cycleError;
@@ -265,28 +273,43 @@ class AiChatService
             $isLastIteration = ($iteration >= self::MAX_TOOL_ITERATIONS);
             if ($isLastIteration) {
                 Log::warning('Agentic loop: limite de iterações atingido', [
-                    'user_id'    => $user->id,
+                    'user_id' => $user->id,
                     'session_id' => $sessionId,
-                    'max'        => self::MAX_TOOL_ITERATIONS,
+                    'max' => self::MAX_TOOL_ITERATIONS,
                 ]);
                 // Append a system note so the model knows it must conclude now
                 $loopHistory[] = [
-                    'role'    => 'user',
+                    'role' => 'user',
                     'content' => '[SISTEMA] Você atingiu o limite de ações automáticas. Responda ao usuário com um resumo do que foi feito e o que ficou pendente, sem chamar mais ferramentas.',
                 ];
             }
 
             // Call model with tool results — disable tools on last iteration to force text
-            $nextTools    = $isLastIteration ? [] : $tools;
-            $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $nextTools);
+            $nextTools = $isLastIteration ? [] : $tools;
+            try {
+                $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $nextTools);
+            } catch (Throwable $e) {
+                Log::error('Agentic loop: falha na chamada ao provedor', [
+                    'user_id' => $user->id,
+                    'session_id' => $sessionId,
+                    'iteration' => $iteration,
+                    'error' => $e->getMessage(),
+                ]);
+                $prefix = $accumulatedReply !== '' ? "\n\n" : '';
+                $errText = $prefix.'⚠️ '.AiErrorMessage::fromThrowable($e);
+                $accumulatedReply .= $errText;
+                yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $errText]];
+                break;
+            }
 
-            $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? []);
+            $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? [], $provider->getModel());
 
-            $nextReply     = $nextResponse['reply'] ?? '';
+            $nextReply = $nextResponse['reply'] ?? '';
             $pendingToolCalls = $nextResponse['tool_calls'] ?? [];
 
             // If model returned text, stream it
             if (trim($nextReply) !== '') {
+                $hasAssistantContent = true;
                 $accumulatedReply .= $nextReply;
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $nextReply]];
             }
@@ -294,9 +317,9 @@ class AiChatService
             // If model returned no tool calls and no text, something is wrong — abort gracefully
             if (empty($pendingToolCalls) && trim($nextReply) === '') {
                 Log::error('Agentic loop: modelo retornou resposta vazia sem tool calls', [
-                    'user_id'    => $user->id,
+                    'user_id' => $user->id,
                     'session_id' => $sessionId,
-                    'iteration'  => $iteration,
+                    'iteration' => $iteration,
                 ]);
                 $emptyError = "\n\n⚠️ O assistente não conseguiu concluir a operação (resposta vazia). Tente novamente.";
                 $accumulatedReply .= $emptyError;
@@ -307,8 +330,8 @@ class AiChatService
             // Continue loop only if there are more tool calls
         }
 
-        // Save final accumulated reply
-        if (trim($accumulatedReply) !== '') {
+        // Save final accumulated reply only when real assistant content was produced
+        if ($hasAssistantContent && trim($accumulatedReply) !== '') {
             $this->saveMessage($user, $sessionId, 'assistant', $accumulatedReply, false);
         }
 
@@ -316,11 +339,11 @@ class AiChatService
 
         yield [
             'event' => 'done',
-            'data'  => [
-                'session_id'       => $sessionId,
+            'data' => [
+                'session_id' => $sessionId,
                 'actions_executed' => $executedActions,
-                'is_flagged'       => false,
-                'user_profile'     => $this->profileService->getProfile($user),
+                'is_flagged' => false,
+                'user_profile' => $this->profileService->getProfile($user),
             ],
         ];
     }
@@ -330,19 +353,20 @@ class AiChatService
      */
     public function handleUserMessage(User $user, string $rawInput, ?string $sessionId = null): array
     {
-        $sessionId      = $sessionId ?: (string) Str::uuid();
+        $sessionId = $sessionId ?: (string) Str::uuid();
         $sanitizedInput = $this->sanitizeInput($rawInput);
 
         if ($this->detectPromptInjection($sanitizedInput)) {
-            $blockedReply = "⚠️ [Aviso de Segurança] Sua mensagem contém instruções não permitidas.";
+            $blockedReply = '⚠️ [Aviso de Segurança] Sua mensagem contém instruções não permitidas.';
             $this->saveMessage($user, $sessionId, 'user', $sanitizedInput, true);
             $this->saveMessage($user, $sessionId, 'assistant', $blockedReply, true);
+
             return [
-                'session_id'       => $sessionId,
-                'reply'            => $blockedReply,
+                'session_id' => $sessionId,
+                'reply' => $blockedReply,
                 'actions_executed' => [],
-                'is_flagged'       => true,
-                'user_profile'     => $this->profileService->getProfile($user),
+                'is_flagged' => true,
+                'user_profile' => $this->profileService->getProfile($user),
             ];
         }
 
@@ -356,34 +380,51 @@ class AiChatService
             ->get(['role', 'content'])
             ->toArray();
 
-        $profile      = $this->profileService->getProfile($user);
+        $profile = $this->profileService->getProfile($user);
         $systemPrompt = $this->buildSystemPrompt($user, $profile);
-        $tools        = $this->getToolDefinitions();
-        $provider     = AiProviderFactory::make();
+        $tools = $this->getToolDefinitions();
+        $provider = AiProviderFactory::forUser($user);
 
         // ── Agentic loop ─────────────────────────────────────────────────────
-        $loopHistory     = $history;
+        $loopHistory = $history;
         $executedActions = [];
-        $finalReply      = '';
-        $iteration       = 0;
+        $finalReply = '';
+        $iteration = 0;
         $lastFingerprint = null;
 
         // First call
-        $response         = $provider->generateResponse($systemPrompt, $loopHistory, $tools);
-        $this->logUsage($user->id, $sessionId, $response['usage'] ?? []);
-        $pendingToolCalls = $response['tool_calls'] ?? [];
-        $finalReply       = $response['reply'] ?? '';
+        try {
+            $response = $provider->generateResponse($systemPrompt, $loopHistory, $tools);
+        } catch (Throwable $e) {
+            Log::error('AiChatService sync error', [
+                'user_id' => $user->id,
+                'session_id' => $sessionId,
+                'error' => $e->getMessage(),
+            ]);
 
-        while (!empty($pendingToolCalls) && $iteration < self::MAX_TOOL_ITERATIONS) {
+            return [
+                'session_id' => $sessionId,
+                'reply' => '⚠️ '.AiErrorMessage::fromThrowable($e),
+                'actions_executed' => [],
+                'is_flagged' => false,
+                'user_profile' => $this->profileService->getProfile($user),
+            ];
+        }
+
+        $this->logUsage($user->id, $sessionId, $response['usage'] ?? [], $provider->getModel());
+        $pendingToolCalls = $response['tool_calls'] ?? [];
+        $finalReply = $response['reply'] ?? '';
+
+        while (! empty($pendingToolCalls) && $iteration < self::MAX_TOOL_ITERATIONS) {
             $iteration++;
 
             // Cycle detection
             $fingerprint = $this->toolCallFingerprint($pendingToolCalls);
             if ($fingerprint === $lastFingerprint) {
                 Log::warning('Agentic loop (sync): ciclo detectado, abortando', [
-                    'user_id'    => $user->id,
+                    'user_id' => $user->id,
                     'session_id' => $sessionId,
-                    'iteration'  => $iteration,
+                    'iteration' => $iteration,
                 ]);
                 $finalReply .= "\n\n⚠️ O assistente entrou em loop. Operação interrompida para evitar consumo excessivo de tokens.";
                 break;
@@ -398,15 +439,15 @@ class AiChatService
                     $executedActions[] = $act;
                 }
                 $results[] = [
-                    'tool_call_id' => $tc['id'] ?? ('call_' . $tc['name']),
-                    'result'       => $act
+                    'tool_call_id' => $tc['id'] ?? ('call_'.$tc['name']),
+                    'result' => $act
                         ? json_encode($act, JSON_UNESCAPED_UNICODE)
                         : json_encode(['status' => 'error', 'tool' => $tc['name'], 'message' => 'Ação falhou']),
                 ];
             }
 
             $roundTripMessages = $this->buildToolRoundTripMessages($pendingToolCalls, $results);
-            $loopHistory       = array_merge($loopHistory, $roundTripMessages);
+            $loopHistory = array_merge($loopHistory, $roundTripMessages);
 
             // Last iteration: force text response
             $isLastIteration = ($iteration >= self::MAX_TOOL_ITERATIONS);
@@ -416,15 +457,26 @@ class AiChatService
                     'session_id' => $sessionId,
                 ]);
                 $loopHistory[] = [
-                    'role'    => 'user',
+                    'role' => 'user',
                     'content' => '[SISTEMA] Você atingiu o limite de ações automáticas. Responda ao usuário com um resumo do que foi feito e o que ficou pendente, sem chamar mais ferramentas.',
                 ];
             }
 
-            $nextResponse     = $provider->generateResponse($systemPrompt, $loopHistory, $isLastIteration ? [] : $tools);
-            $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? []);
+            try {
+                $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $isLastIteration ? [] : $tools);
+            } catch (Throwable $e) {
+                Log::error('Agentic loop (sync): falha na chamada ao provedor', [
+                    'user_id' => $user->id,
+                    'session_id' => $sessionId,
+                    'iteration' => $iteration,
+                    'error' => $e->getMessage(),
+                ]);
+                $finalReply .= ($finalReply !== '' ? "\n\n" : '').'⚠️ '.AiErrorMessage::fromThrowable($e);
+                break;
+            }
+            $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? [], $provider->getModel());
             $pendingToolCalls = $nextResponse['tool_calls'] ?? [];
-            $nextReply        = $nextResponse['reply'] ?? '';
+            $nextReply = $nextResponse['reply'] ?? '';
 
             if (trim($nextReply) !== '') {
                 $finalReply .= $nextReply;
@@ -433,7 +485,7 @@ class AiChatService
             // Empty response guard
             if (empty($pendingToolCalls) && trim($nextReply) === '') {
                 Log::error('Agentic loop (sync): resposta vazia sem tool calls', [
-                    'user_id'   => $user->id,
+                    'user_id' => $user->id,
                     'iteration' => $iteration,
                 ]);
                 $finalReply .= "\n\n⚠️ O assistente não conseguiu concluir a operação. Tente novamente.";
@@ -444,11 +496,11 @@ class AiChatService
         $this->saveMessage($user, $sessionId, 'assistant', $finalReply, false);
 
         return [
-            'session_id'       => $sessionId,
-            'reply'            => $finalReply,
+            'session_id' => $sessionId,
+            'reply' => $finalReply,
             'actions_executed' => $executedActions,
-            'is_flagged'       => false,
-            'user_profile'     => $this->profileService->getProfile($user),
+            'is_flagged' => false,
+            'user_profile' => $this->profileService->getProfile($user),
         ];
     }
 
@@ -456,6 +508,7 @@ class AiChatService
     {
         $clean = strip_tags($input);
         $clean = preg_replace('/\s+/', ' ', $clean);
+
         return mb_substr(trim($clean), 0, 2000);
     }
 
@@ -466,6 +519,7 @@ class AiChatService
                 return true;
             }
         }
+
         return false;
     }
 
@@ -489,11 +543,11 @@ class AiChatService
             ->take(40)
             ->get(['name', 'unit', 'cost_per_unit_brl', 'package_cost_brl', 'package_quantity'])
             ->map(function ($ing) {
-                return "- {$ing->name} ({$ing->unit}): R$ " . number_format($ing->cost_per_unit_brl, 4, ',', '.') . " / {$ing->unit}";
+                return "- {$ing->name} ({$ing->unit}): R$ ".number_format($ing->cost_per_unit_brl, 4, ',', '.')." / {$ing->unit}";
             })
             ->implode("\n");
 
-        $ingredientsList = !empty($ingredients) ? $ingredients : "Nenhum ingrediente cadastrado ainda.";
+        $ingredientsList = ! empty($ingredients) ? $ingredients : 'Nenhum ingrediente cadastrado ainda.';
 
         $summary = $profile->summary ?? 'Empreendedor na confeitaria/panificação.';
 
@@ -546,7 +600,7 @@ PROMPT;
     protected function executeSingleAction(User $user, string $toolName, array $data): ?array
     {
         try {
-            if ($toolName === 'create_ingredient' && !empty($data['name'])) {
+            if ($toolName === 'create_ingredient' && ! empty($data['name'])) {
                 $pkgQty = (float) ($data['package_quantity'] ?? 1000);
                 $pkgCost = (float) ($data['package_cost_brl'] ?? 0);
                 $unit = in_array($data['unit'] ?? 'g', ['g', 'ml', 'un']) ? $data['unit'] : 'g';
@@ -569,7 +623,7 @@ PROMPT;
                 ];
             }
 
-            if ($toolName === 'create_recipe' && !empty($data['name'])) {
+            if ($toolName === 'create_recipe' && ! empty($data['name'])) {
                 $recipe = Recipe::create([
                     'user_id' => $user->id,
                     'name' => trim($data['name']),
@@ -580,14 +634,14 @@ PROMPT;
                 ]);
 
                 $linkedItems = 0;
-                if (!empty($data['items']) && is_array($data['items'])) {
+                if (! empty($data['items']) && is_array($data['items'])) {
                     foreach ($data['items'] as $item) {
                         $ingName = $item['ingredient_name'] ?? '';
                         $ing = Ingredient::where('user_id', $user->id)
                             ->where('name', 'like', "%{$ingName}%")
                             ->first();
 
-                        if (!$ing && !empty($item['ingredient_name'])) {
+                        if (! $ing && ! empty($item['ingredient_name'])) {
                             // Automatically register missing ingredient if cost/package provided
                             $unit = in_array($item['unit'] ?? 'g', ['g', 'ml', 'un']) ? $item['unit'] : 'g';
                             $ing = Ingredient::create([
@@ -596,7 +650,7 @@ PROMPT;
                                 'unit' => $unit,
                                 'package_quantity' => (float) ($item['package_quantity'] ?? 1000),
                                 'package_cost_brl' => (float) ($item['package_cost_brl'] ?? 10),
-                                'notes' => 'Criado automaticamente para a receita ' . $recipe->name,
+                                'notes' => 'Criado automaticamente para a receita '.$recipe->name,
                             ]);
                         }
 
@@ -677,17 +731,17 @@ PROMPT;
                 ];
             }
 
-            if ($toolName === 'delete_ingredient' && !empty($data['name'])) {
+            if ($toolName === 'delete_ingredient' && ! empty($data['name'])) {
                 // Search by name (case-insensitive, partial match) scoped to this user
                 $ingredient = Ingredient::where('user_id', $user->id)
-                    ->where('name', 'like', '%' . trim($data['name']) . '%')
+                    ->where('name', 'like', '%'.trim($data['name']).'%')
                     ->first();
 
-                if (!$ingredient) {
+                if (! $ingredient) {
                     return [
-                        'type'    => 'delete_ingredient',
-                        'status'  => 'not_found',
-                        'name'    => $data['name'],
+                        'type' => 'delete_ingredient',
+                        'status' => 'not_found',
+                        'name' => $data['name'],
                         'message' => 'Ingrediente não encontrado na despensa.',
                     ];
                 }
@@ -696,23 +750,23 @@ PROMPT;
                 $ingredient->delete();
 
                 return [
-                    'type'    => 'delete_ingredient',
-                    'status'  => 'deleted',
-                    'name'    => $deletedName,
+                    'type' => 'delete_ingredient',
+                    'status' => 'deleted',
+                    'name' => $deletedName,
                     'message' => "Ingrediente \"{$deletedName}\" excluído com sucesso.",
                 ];
             }
 
-            if ($toolName === 'delete_recipe' && !empty($data['name'])) {
+            if ($toolName === 'delete_recipe' && ! empty($data['name'])) {
                 $recipe = Recipe::where('user_id', $user->id)
-                    ->where('name', 'like', '%' . trim($data['name']) . '%')
+                    ->where('name', 'like', '%'.trim($data['name']).'%')
                     ->first();
 
-                if (!$recipe) {
+                if (! $recipe) {
                     return [
-                        'type'    => 'delete_recipe',
-                        'status'  => 'not_found',
-                        'name'    => $data['name'],
+                        'type' => 'delete_recipe',
+                        'status' => 'not_found',
+                        'name' => $data['name'],
                         'message' => 'Receita não encontrada no catálogo.',
                     ];
                 }
@@ -721,41 +775,41 @@ PROMPT;
                 $recipe->delete(); // cascades to recipe_ingredients via DB constraint
 
                 return [
-                    'type'    => 'delete_recipe',
-                    'status'  => 'deleted',
-                    'name'    => $deletedName,
+                    'type' => 'delete_recipe',
+                    'status' => 'deleted',
+                    'name' => $deletedName,
                     'message' => "Receita \"{$deletedName}\" excluída com sucesso.",
                 ];
             }
 
-            if ($toolName === 'deduplicate_ingredient' && !empty($data['name'])) {
+            if ($toolName === 'deduplicate_ingredient' && ! empty($data['name'])) {
                 // Keep the first (oldest) record, delete all others with the same name
                 $matches = Ingredient::where('user_id', $user->id)
-                    ->where('name', 'like', '%' . trim($data['name']) . '%')
+                    ->where('name', 'like', '%'.trim($data['name']).'%')
                     ->orderBy('created_at', 'asc')
                     ->get();
 
                 if ($matches->isEmpty()) {
                     return [
-                        'type'    => 'deduplicate_ingredient',
-                        'status'  => 'not_found',
-                        'name'    => $data['name'],
+                        'type' => 'deduplicate_ingredient',
+                        'status' => 'not_found',
+                        'name' => $data['name'],
                         'message' => 'Nenhum ingrediente encontrado com esse nome.',
                     ];
                 }
 
                 if ($matches->count() === 1) {
                     return [
-                        'type'    => 'deduplicate_ingredient',
-                        'status'  => 'no_duplicates',
-                        'name'    => $matches->first()->name,
-                        'kept'    => 1,
+                        'type' => 'deduplicate_ingredient',
+                        'status' => 'no_duplicates',
+                        'name' => $matches->first()->name,
+                        'kept' => 1,
                         'deleted' => 0,
                         'message' => 'Nenhum duplicado encontrado. Apenas um registro existe.',
                     ];
                 }
 
-                $kept    = $matches->first(); // oldest record survives
+                $kept = $matches->first(); // oldest record survives
                 $toDelete = $matches->slice(1);
                 $deletedCount = 0;
 
@@ -765,10 +819,10 @@ PROMPT;
                 }
 
                 return [
-                    'type'    => 'deduplicate_ingredient',
-                    'status'  => 'deduplicated',
-                    'name'    => $kept->name,
-                    'kept'    => 1,
+                    'type' => 'deduplicate_ingredient',
+                    'status' => 'deduplicated',
+                    'name' => $kept->name,
+                    'kept' => 1,
                     'deleted' => $deletedCount,
                     'message' => "Deduplicação concluída: mantido 1 registro de \"{$kept->name}\", {$deletedCount} duplicado(s) excluído(s).",
                 ];
@@ -894,7 +948,7 @@ PROMPT;
                     'reused_ingredients_count' => $result['reused_ingredients_count'],
                 ];
             }
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Erro ao executar action do Modo Vibe', ['tool' => $toolName, 'error' => $e->getMessage()]);
         }
 

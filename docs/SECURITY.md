@@ -44,7 +44,15 @@ Para evitar que entradas maliciosas manipulem o comportamento do agente ou extra
 6. **Rate Limiting e Limite de Tokens**: Limitação de tamanho de mensagem de entrada (`AI_MAX_TOKENS_INPUT`) e frequência de requisições por usuário (`AI_MAX_MESSAGES_PER_MINUTE`).
 7. **Auditoria e Flagging**: Tentativas suspeitas são salvas com `is_flagged = true` para auditoria e rate-limit penalizado.
 
-### 2.4 Proteções HTTP & API
+### 2.4 Credenciais Próprias de IA por Usuário (BYOK)
+Usuários podem optar por conectar suas próprias chaves de API (OpenAI-compatible, Anthropic ou Google Gemini) no Modo Vibe, mantendo as seguintes proteções:
+1. **Criptografia em Repouso**: A chave é criptografada via cast `encrypted` do Laravel (`AES-256-CBC` com assinatura HMAC autenticada derivada de `APP_KEY`) na coluna `api_key_encrypted` da tabela `user_ai_credentials`.
+2. **Sigilo em Trânsito de Resposta e Logs**: O atributo `api_key_encrypted` permanece oculto na serialização (`$hidden`). Endpoints de leitura e atualização nunca retornam o segredo em claro — apenas um identificador booleano (`has_api_key`) e a máscara parcial (`key_hint`). Erros retornados por testes de conexão passam por higienização (`[REDACTED]`) para evitar vazamento acidental do token.
+3. **Isolamento Multi-tenant**: Cada registro pertence exclusivamente a um `user_id` protegido por `UserAiCredentialPolicy` e escopo autenticado via Sanctum.
+4. **Proteção Anti-SSRF em Endpoints Customizados**: URLs base informadas manualmente exigem `https://` (salvo quando `AI_ALLOW_LOCAL_ENDPOINTS=true` em ambiente local controlado) e bloqueiam credenciais embutidas na URL, `localhost`, domínios `.local`/`.internal` e faixas IP privadas/reservadas (incluindo loopback, CGNAT `100.64.0.0/10` e link-local/metadata `169.254.0.0/16`).
+5. **Rotação de Chaves**: Em caso de rotação da `APP_KEY` da instância, utilize `APP_PREVIOUS_KEYS` no Laravel para manter a descriptografia transparente até a regravação das credenciais.
+
+### 2.5 Proteções HTTP & API
 - **Sanctum SPA Auth**: Autenticação baseada em cookies HttpOnly, SameSite=Lax e verificação de token CSRF.
 - **Rate Limiting**: Throttling ativo em rotas de login/registro (5 requisições/minuto) e chat de IA.
 - **Security Headers**: Middleware configurado com `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin` e `Content-Security-Policy`.

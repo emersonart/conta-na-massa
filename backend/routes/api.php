@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AiProfileController;
 use App\Http\Controllers\Api\AiUsageController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CatalogRecipeController;
 use App\Http\Controllers\Api\CostSettingsController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\IngredientController;
@@ -56,6 +57,11 @@ Route::middleware(['auth:sanctum', 'sentry.user'])->group(function () {
     // Culinary Measures & Dual Conversion
     Route::get('/measures/units', [MeasureController::class, 'units']);
     Route::post('/measures/convert', [MeasureController::class, 'convert']);
+
+    // Shared Recipe Catalog & Import
+    Route::get('/catalog/recipes', [CatalogRecipeController::class, 'index']);
+    Route::get('/catalog/recipes/{catalogRecipe}', [CatalogRecipeController::class, 'show']);
+    Route::post('/catalog/recipes/{catalogRecipe}/import', [CatalogRecipeController::class, 'import']);
 
     // Cost Settings & Pricing Configuration
     Route::get('/cost-settings', [CostSettingsController::class, 'show']);

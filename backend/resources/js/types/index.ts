@@ -113,3 +113,53 @@ export interface AiUserProfile {
   summary?: string;
   last_updated_at?: string;
 }
+
+export interface CatalogIngredient {
+  name: string;
+  quantity: number;
+  unit: UnitType;
+  display_quantity?: number | null;
+  display_unit?: string | null;
+  base_display: string;
+  household_display?: string | null;
+  dual_display: string;
+  suggested_package_quantity?: number | null;
+  suggested_package_cost_brl?: number | null;
+  in_pantry?: boolean;
+  matched_ingredient_id?: string | null;
+  matched_ingredient_name?: string | null;
+  estimated_subtotal_brl?: number | null;
+}
+
+export interface CatalogRecipe {
+  id: string;
+  slug: string;
+  source: string;
+  source_url?: string | null;
+  license: string;
+  title: string;
+  description?: string | null;
+  category: string;
+  yield_quantity: number;
+  yield_unit: string;
+  prep_time_minutes: number;
+  difficulty: 'facil' | 'medio' | 'avancado' | string;
+  estimated_cost_tier: 'baixo' | 'medio' | 'alto' | string;
+  vibe_tags: string[];
+  ingredients: CatalogIngredient[];
+  instructions: string;
+  synced_at?: string | null;
+}
+
+export interface CatalogPantryPreview {
+  matched_count: number;
+  total_ingredients: number;
+  missing_ingredients: string[];
+  estimated_ingredients_cost_brl: number;
+  ingredients: CatalogIngredient[];
+}
+
+export interface CatalogFacets {
+  categories: string[];
+  vibe_tags: string[];
+}

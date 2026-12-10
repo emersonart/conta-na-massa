@@ -10,6 +10,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { IngredientsPage } from './pages/IngredientsPage';
 import { RecipesPage } from './pages/RecipesPage';
 import { RecipeDetailPage } from './pages/RecipeDetailPage';
+import { CatalogPage } from './pages/CatalogPage';
 import { CostSettingsPage } from './pages/CostSettingsPage';
 import { VibeChatPage } from './pages/VibeChatPage';
 import { AccountPage } from './pages/AccountPage';
@@ -95,6 +96,7 @@ function AppContent() {
             <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/recipes" element={<ProtectedRoute><RecipesPage /></ProtectedRoute>} />
             <Route path="/recipes/:id" element={<ProtectedRoute><RecipeDetailPage /></ProtectedRoute>} />
+            <Route path="/catalog" element={<ProtectedRoute><CatalogPage /></ProtectedRoute>} />
             <Route path="/ingredients" element={<ProtectedRoute><IngredientsPage /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><CostSettingsPage /></ProtectedRoute>} />
             <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />

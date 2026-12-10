@@ -3,6 +3,7 @@ import {
   UtensilsCrossed,
   Wheat,
   BookOpen,
+  Compass,
   Sliders,
   ChefHat,
   LogOut,
@@ -37,6 +38,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       path: '/recipes',
       label: 'Receitas & Fichas',
       icon: <BookOpen className="w-4 h-4 shrink-0" />,
+    },
+    {
+      path: '/catalog',
+      label: 'Catálogo de Receitas',
+      icon: <Compass className="w-4 h-4 shrink-0" />,
     },
     {
       path: '/ingredients',

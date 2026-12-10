@@ -14,11 +14,20 @@ fi
 # Generate app key if missing
 php artisan key:generate --force --no-interaction || true
 
-# Instalar dependências PHP se vendor estiver vazio (primeiro boot com named volume)
-if [ ! -f /var/www/html/vendor/autoload.php ]; then
-    echo "📦 Instalando dependências PHP (primeiro boot)..."
+# Instalar ou atualizar dependências PHP caso vendor esteja vazio ou composer.lock tenha mudado
+LOCK_HASH=""
+if [ -f /var/www/html/composer.lock ]; then
+    LOCK_HASH=$(sha256sum /var/www/html/composer.lock | awk '{print $1}')
+fi
+CURRENT_HASH=""
+if [ -f /var/www/html/vendor/.composer.lock.sha256 ]; then
+    CURRENT_HASH=$(cat /var/www/html/vendor/.composer.lock.sha256 2>/dev/null || true)
+fi
+
+if [ ! -f /var/www/html/vendor/autoload.php ] || { [ -n "$LOCK_HASH" ] && [ "$LOCK_HASH" != "$CURRENT_HASH" ]; }; then
+    echo "📦 Sincronizando dependências PHP (composer install)..."
     cd /var/www/html && composer install --no-interaction --prefer-dist \
-        --optimize-autoloader || echo "⚠️ composer install falhou"
+        --optimize-autoloader && echo "$LOCK_HASH" > /var/www/html/vendor/.composer.lock.sha256 || echo "⚠️ composer install falhou"
 fi
 
 # Wait for PostgreSQL to be fully ready before running migrations

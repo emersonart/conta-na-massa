@@ -171,7 +171,10 @@ git clone https://github.com/emersonart/conta-na-massa.git
 cd conta-na-massa
 
 # 2. Configure o ambiente
+cp .env.example .env
 cp backend/.env.example backend/.env
+# Opcional: se alguma porta já estiver ocupada no host (ex.: 8000), ajuste APP_PORT,
+# POSTGRES_PORT, MAILPIT_UI_PORT ou MAILPIT_SMTP_PORT no .env da raiz.
 
 # 3. Suba todos os contêineres (PostgreSQL 16 + Laravel 13 & React 19 + Mailpit)
 docker compose up -d

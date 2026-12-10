@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useAiStore } from '../stores/aiStore';
 import { Button } from '../components/ui/Button';
+import { AiCredentialsModal } from '../components/vibe/AiCredentialsModal';
 import {
   Send,
   Trash2,
@@ -13,6 +14,7 @@ import {
   Plus,
   MessageSquare,
   ChefHat,
+  KeyRound,
   X,
 } from 'lucide-react';
 
@@ -21,10 +23,12 @@ export const VibeChatPage: React.FC = () => {
     messages,
     sessions,
     sessionId,
+    aiRuntime,
     isSendingMessage,
     sendMessage,
     fetchHistory,
     fetchSessions,
+    fetchCredentials,
     loadSession,
     startNewSession,
     clearHistory,
@@ -33,12 +37,14 @@ export const VibeChatPage: React.FC = () => {
 
   const [inputMessage, setInputMessage] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isCredentialsOpen, setIsCredentialsOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchSessions();
     fetchHistory();
     fetchStats();
+    fetchCredentials();
   }, [sessionId]);
 
   useEffect(() => {
@@ -171,6 +177,21 @@ export const VibeChatPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCredentialsOpen(true)}
+              className="text-xs px-2.5"
+              title="Configurar provedor e chave de IA"
+              leftIcon={<KeyRound className="w-3.5 h-3.5 text-[#E85D04]" />}
+            >
+              <span className="hidden sm:inline">
+                {aiRuntime?.source === 'user'
+                  ? `Minha IA · ${aiRuntime.provider}`
+                  : 'IA padrão'}
+              </span>
+              <span className="sm:hidden">IA</span>
+            </Button>
             <Button
               variant="ghost"
               size="sm"
@@ -409,6 +430,11 @@ export const VibeChatPage: React.FC = () => {
           </form>
         </div>
       </div>
+
+      <AiCredentialsModal
+        isOpen={isCredentialsOpen}
+        onClose={() => setIsCredentialsOpen(false)}
+      />
     </div>
   );
 };

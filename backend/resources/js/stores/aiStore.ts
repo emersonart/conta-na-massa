@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { apiClient } from '../api/client';
-import type { AiMessage, AiUserProfile } from '../types';
+import type {
+  AiCredentialSettings,
+  AiCredentialsPayload,
+  AiCredentialsResponse,
+  AiMessage,
+  AiPresetOption,
+  AiProtocolOption,
+  AiRuntimeInfo,
+  AiSecurityInfo,
+  AiUserProfile,
+} from '../types';
 import { useIngredientStore } from './ingredientStore';
 import { useRecipeStore } from './recipeStore';
 import { trackEvent } from '../analytics/umami';
@@ -13,6 +23,13 @@ interface AiState {
   sessionId: string;
   userProfile: AiUserProfile | null;
   activeProvider: string;
+  aiRuntime: AiRuntimeInfo | null;
+  credentials: AiCredentialSettings | null;
+  presets: AiPresetOption[];
+  protocols: AiProtocolOption[];
+  systemDefault: { provider: string; model: string } | null;
+  securityInfo: AiSecurityInfo | null;
+  isCredentialsLoading: boolean;
   isHistoryLoading: boolean;
   isSendingMessage: boolean;
   isLoading: boolean;
@@ -23,6 +40,10 @@ interface AiState {
   loadSession: (sessionId: string) => Promise<void>;
   startNewSession: () => void;
   clearHistory: () => Promise<void>;
+  fetchCredentials: () => Promise<AiCredentialsResponse | null>;
+  saveCredentials: (payload: AiCredentialsPayload) => Promise<AiCredentialsResponse>;
+  testCredentials: (payload: Omit<AiCredentialsPayload, 'is_active'>) => Promise<{ ok: boolean; message: string }>;
+  deleteCredentials: () => Promise<AiCredentialsResponse>;
   stats: any | null;
   fetchStats: () => Promise<void>;
 }
@@ -33,6 +54,13 @@ export const useAiStore = create<AiState>((set, get) => ({
   sessionId: crypto.randomUUID(),
   userProfile: null,
   activeProvider: 'gemini',
+  aiRuntime: null,
+  credentials: null,
+  presets: [],
+  protocols: [],
+  systemDefault: null,
+  securityInfo: null,
+  isCredentialsLoading: false,
   isHistoryLoading: false,
   isSendingMessage: false,
   isLoading: false,
@@ -58,6 +86,7 @@ export const useAiStore = create<AiState>((set, get) => ({
         messages: response.data.messages || [],
         userProfile: response.data.user_profile || null,
         activeProvider: response.data.active_provider || 'gemini',
+        aiRuntime: response.data.ai_runtime || null,
         isHistoryLoading: false,
       });
     } catch (err: any) {
@@ -253,5 +282,74 @@ export const useAiStore = create<AiState>((set, get) => ({
     } catch (e) {
       // ignore
     }
+  },
+
+  fetchCredentials: async () => {
+    set({ isCredentialsLoading: true });
+    try {
+      const response = await apiClient.get<AiCredentialsResponse>('/ai/credentials');
+      const data = response.data;
+      set({
+        credentials: data.credential,
+        presets: data.presets,
+        protocols: data.protocols,
+        systemDefault: data.system_default,
+        aiRuntime: data.ai_runtime,
+        activeProvider: data.ai_runtime?.provider || get().activeProvider,
+        securityInfo: data.security,
+        isCredentialsLoading: false,
+      });
+      return data;
+    } catch {
+      set({ isCredentialsLoading: false });
+      return null;
+    }
+  },
+
+  saveCredentials: async (payload) => {
+    const response = await apiClient.put<AiCredentialsResponse>('/ai/credentials', payload);
+    const data = response.data;
+    set({
+      credentials: data.credential,
+      presets: data.presets,
+      protocols: data.protocols,
+      systemDefault: data.system_default,
+      aiRuntime: data.ai_runtime,
+      activeProvider: data.ai_runtime?.provider || get().activeProvider,
+      securityInfo: data.security,
+    });
+    return data;
+  },
+
+  testCredentials: async (payload) => {
+    const response = await apiClient.post<{ ok: boolean; message: string; ai_runtime?: AiRuntimeInfo }>(
+      '/ai/credentials/test',
+      payload
+    );
+    if (response.data.ai_runtime) {
+      set({
+        aiRuntime: response.data.ai_runtime,
+        activeProvider: response.data.ai_runtime.provider,
+      });
+    }
+    return {
+      ok: response.data.ok,
+      message: response.data.message,
+    };
+  },
+
+  deleteCredentials: async () => {
+    const response = await apiClient.delete<AiCredentialsResponse>('/ai/credentials');
+    const data = response.data;
+    set({
+      credentials: data.credential,
+      presets: data.presets,
+      protocols: data.protocols,
+      systemDefault: data.system_default,
+      aiRuntime: data.ai_runtime,
+      activeProvider: data.ai_runtime?.provider || get().activeProvider,
+      securityInfo: data.security,
+    });
+    return data;
   },
 }));

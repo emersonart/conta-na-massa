@@ -210,3 +210,15 @@ Envia mensagem para o assistente culinário especialista.
     "user_profile_summary": "Especialista em bolos caseiros e confeitaria artesanal"
   }
   ```
+
+### `GET /api/v1/ai/credentials`
+Retorna a configuração de IA do usuário autenticado (sem expor a chave descriptografada), os atalhos de provedores disponíveis (`presets`), os protocolos suportados (`openai_compatible`, `anthropic`, `gemini`), o padrão do sistema e os metadados de segurança.
+
+### `PUT /api/v1/ai/credentials`
+Salva ou atualiza as credenciais próprias de IA do usuário autenticado (`is_active`, `preset`, `protocol`, `base_url`, `model`, `api_key`). Quando `api_key` é omitida em uma atualização, a chave criptografada existente é preservada.
+
+### `POST /api/v1/ai/credentials/test`
+Valida a conectividade e a autenticação com o provedor/modelo informado (ou com a chave já salva do usuário) antes de ativar.
+
+### `DELETE /api/v1/ai/credentials`
+Remove as credenciais próprias armazenadas pelo usuário e retorna o Modo Vibe para o provedor padrão do sistema.

@@ -171,11 +171,14 @@ export const useAiStore = create<AiState>((set, get) => ({
 
       if (!response.ok) {
         const errJson = await response.json().catch(() => null);
-        throw new Error(errJson?.message || `Erro HTTP ${response.status}`);
+        const safeMessage = typeof errJson?.message === 'string' && errJson.message.trim()
+          ? errJson.message.trim()
+          : 'Houve um problema interno ao processar sua solicitação. Tente novamente em alguns instantes.';
+        throw Object.assign(new Error(safeMessage), { isSafeServerMessage: true });
       }
 
       if (!response.body) {
-        throw new Error('Streaming não suportado pelo navegador.');
+        throw Object.assign(new Error('Seu navegador não suporta streaming de respostas.'), { isSafeServerMessage: true });
       }
 
       const reader = response.body.getReader();
@@ -268,7 +271,10 @@ export const useAiStore = create<AiState>((set, get) => ({
 
       set({ isSendingMessage: false, isLoading: false });
     } catch (err: any) {
-      const errorText = '⚠️ ' + (err.message || 'Falha ao processar mensagem.');
+      const friendlyMessage = err?.isSafeServerMessage && err?.message
+        ? err.message
+        : 'Houve um problema interno ao se comunicar com o servidor. Tente novamente em alguns instantes.';
+      const errorText = '⚠️ ' + friendlyMessage;
       set((state) => {
         const updated = [...state.messages];
         const lastIdx = updated.length - 1;
@@ -282,7 +288,7 @@ export const useAiStore = create<AiState>((set, get) => ({
           messages: updated,
           isSendingMessage: false,
           isLoading: false,
-          error: err.message || 'Falha na comunicação com o Modo Vibe',
+          error: friendlyMessage,
         };
       });
     }

@@ -13,6 +13,7 @@ use Generator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AiChatService
 {
@@ -188,6 +189,7 @@ class AiChatService
         $provider = AiProviderFactory::forUser($user);
 
         $accumulatedReply = '';
+        $hasAssistantContent = false;
         $executedActions = [];
 
         // ── Phase 1: stream the first response ───────────────────────────────
@@ -200,13 +202,17 @@ class AiChatService
             if ($type === 'text') {
                 $text = $chunk['content'] ?? '';
                 $accumulatedReply .= $text;
+                if (trim($text) !== '') {
+                    $hasAssistantContent = true;
+                }
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $text]];
 
             } elseif ($type === 'tool_call') {
                 $pendingToolCalls[] = $chunk;
 
             } elseif ($type === 'error') {
-                $errText = "\n\n⚠️ ".($chunk['message'] ?? 'Erro desconhecido na API.');
+                $prefix = $accumulatedReply !== '' ? "\n\n" : '';
+                $errText = $prefix.'⚠️ '.($chunk['message'] ?? 'Houve um problema interno ao processar sua solicitação. Tente novamente em alguns instantes.');
                 $accumulatedReply .= $errText;
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $errText]];
 
@@ -272,7 +278,21 @@ class AiChatService
 
             // Call model with tool results — disable tools on last iteration to force text
             $nextTools = $isLastIteration ? [] : $tools;
-            $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $nextTools);
+            try {
+                $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $nextTools);
+            } catch (Throwable $e) {
+                Log::error('Agentic loop: falha na chamada ao provedor', [
+                    'user_id' => $user->id,
+                    'session_id' => $sessionId,
+                    'iteration' => $iteration,
+                    'error' => $e->getMessage(),
+                ]);
+                $prefix = $accumulatedReply !== '' ? "\n\n" : '';
+                $errText = $prefix.'⚠️ '.AiErrorMessage::fromThrowable($e);
+                $accumulatedReply .= $errText;
+                yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $errText]];
+                break;
+            }
 
             $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? [], $provider->getModel());
 
@@ -281,6 +301,7 @@ class AiChatService
 
             // If model returned text, stream it
             if (trim($nextReply) !== '') {
+                $hasAssistantContent = true;
                 $accumulatedReply .= $nextReply;
                 yield ['event' => 'chunk', 'data' => ['session_id' => $sessionId, 'text' => $nextReply]];
             }
@@ -301,8 +322,8 @@ class AiChatService
             // Continue loop only if there are more tool calls
         }
 
-        // Save final accumulated reply
-        if (trim($accumulatedReply) !== '') {
+        // Save final accumulated reply only when real assistant content was produced
+        if ($hasAssistantContent && trim($accumulatedReply) !== '') {
             $this->saveMessage($user, $sessionId, 'assistant', $accumulatedReply, false);
         }
 
@@ -364,7 +385,24 @@ class AiChatService
         $lastFingerprint = null;
 
         // First call
-        $response = $provider->generateResponse($systemPrompt, $loopHistory, $tools);
+        try {
+            $response = $provider->generateResponse($systemPrompt, $loopHistory, $tools);
+        } catch (Throwable $e) {
+            Log::error('AiChatService sync error', [
+                'user_id' => $user->id,
+                'session_id' => $sessionId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'session_id' => $sessionId,
+                'reply' => '⚠️ '.AiErrorMessage::fromThrowable($e),
+                'actions_executed' => [],
+                'is_flagged' => false,
+                'user_profile' => $this->profileService->getProfile($user),
+            ];
+        }
+
         $this->logUsage($user->id, $sessionId, $response['usage'] ?? [], $provider->getModel());
         $pendingToolCalls = $response['tool_calls'] ?? [];
         $finalReply = $response['reply'] ?? '';
@@ -416,7 +454,18 @@ class AiChatService
                 ];
             }
 
-            $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $isLastIteration ? [] : $tools);
+            try {
+                $nextResponse = $provider->generateResponse($systemPrompt, $loopHistory, $isLastIteration ? [] : $tools);
+            } catch (Throwable $e) {
+                Log::error('Agentic loop (sync): falha na chamada ao provedor', [
+                    'user_id' => $user->id,
+                    'session_id' => $sessionId,
+                    'iteration' => $iteration,
+                    'error' => $e->getMessage(),
+                ]);
+                $finalReply .= ($finalReply !== '' ? "\n\n" : '').'⚠️ '.AiErrorMessage::fromThrowable($e);
+                break;
+            }
             $this->logUsage($user->id, $sessionId, $nextResponse['usage'] ?? [], $provider->getModel());
             $pendingToolCalls = $nextResponse['tool_calls'] ?? [];
             $nextReply = $nextResponse['reply'] ?? '';
@@ -728,7 +777,7 @@ PROMPT;
                     'message' => "Deduplicação concluída: mantido 1 registro de \"{$kept->name}\", {$deletedCount} duplicado(s) excluído(s).",
                 ];
             }
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Erro ao executar action do Modo Vibe', ['tool' => $toolName, 'error' => $e->getMessage()]);
         }
 

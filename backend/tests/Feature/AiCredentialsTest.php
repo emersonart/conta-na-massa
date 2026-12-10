@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\UserAiCredential;
+use App\Services\AiErrorMessage;
 use App\Services\AiProviderFactory;
 use App\Services\AiProviders\AnthropicProvider;
 use App\Services\AiProviders\GeminiProvider;
@@ -314,7 +315,8 @@ class AiCredentialsTest extends TestCase
             ->assertJsonPath('ok', false);
 
         $this->assertStringNotContainsString($secretKey, $failResponse->getContent());
-        $this->assertStringContainsString('[REDACTED]', $failResponse->json('message'));
+        $this->assertStringNotContainsString('Invalid key', $failResponse->getContent());
+        $this->assertSame(AiErrorMessage::fromStatus(401), $failResponse->json('message'));
     }
 
     public function test_fetch_models_supports_openai_compatible_anthropic_and_gemini(): void
@@ -413,6 +415,31 @@ class AiCredentialsTest extends TestCase
 
         $failResponse->assertStatus(422);
         $this->assertStringNotContainsString($secretKey, $failResponse->getContent());
-        $this->assertStringContainsString('[REDACTED]', $failResponse->json('message'));
+        $this->assertStringNotContainsString('Incorrect API key', $failResponse->getContent());
+        $this->assertSame(AiErrorMessage::fromStatus(401), $failResponse->json('message'));
+    }
+
+    public function test_ai_error_message_maps_technical_errors_without_leaking_details(): void
+    {
+        $authMsg = AiErrorMessage::fromThrowable(new \RuntimeException('HTTP 401 unauthorized: invalid_api_key sk-secret'));
+        $this->assertStringNotContainsString('sk-secret', $authMsg);
+        $this->assertStringContainsString('autenticar', $authMsg);
+
+        $notFoundMsg = AiErrorMessage::fromThrowable(new \RuntimeException('Error 404 model_not_found'));
+        $this->assertStringNotContainsString('404', $notFoundMsg);
+        $this->assertStringContainsString('não foi encontrado', $notFoundMsg);
+
+        $rateMsg = AiErrorMessage::fromThrowable(new \RuntimeException('HTTP 429 Too Many Requests'));
+        $this->assertStringNotContainsString('429', $rateMsg);
+        $this->assertStringContainsString('limite de requisições', $rateMsg);
+
+        $unavailableMsg = AiErrorMessage::fromThrowable(new \RuntimeException('Server error (HTTP 503) occurred.'));
+        $this->assertStringNotContainsString('503', $unavailableMsg);
+        $this->assertStringNotContainsString('Server error', $unavailableMsg);
+        $this->assertStringContainsString('indisponível', $unavailableMsg);
+
+        $genericMsg = AiErrorMessage::fromThrowable(new \RuntimeException('SQLSTATE[HY000] stack trace leak'));
+        $this->assertStringNotContainsString('SQLSTATE', $genericMsg);
+        $this->assertStringContainsString('problema interno', $genericMsg);
     }
 }

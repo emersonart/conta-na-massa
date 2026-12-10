@@ -2,6 +2,7 @@
 
 namespace App\Services\AiProviders;
 
+use App\Services\AiErrorMessage;
 use Generator;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -149,7 +150,7 @@ class AnthropicProvider implements AiProviderInterface
 
         if (! $response->successful()) {
             Log::error('Anthropic Provider error', ['status' => $response->status()]);
-            throw new RuntimeException('Erro na comunicação com a API Anthropic: '.$response->json('error.message', 'Falha'));
+            throw new RuntimeException(AiErrorMessage::fromStatus($response->status()));
         }
 
         $contents = $response->json('content', []);
@@ -210,7 +211,11 @@ class AnthropicProvider implements AiProviderInterface
                 ];
             }
         } catch (Throwable $e) {
-            yield ['type' => 'error', 'message' => $e->getMessage()];
+            Log::error('Anthropic Provider streamResponse error', ['message' => $e->getMessage()]);
+            $message = $e instanceof RuntimeException && ! str_contains(strtolower($e->getMessage()), 'http')
+                ? $e->getMessage()
+                : AiErrorMessage::fromThrowable($e);
+            yield ['type' => 'error', 'message' => $message];
         }
     }
 }

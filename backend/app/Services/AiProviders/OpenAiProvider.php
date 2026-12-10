@@ -2,6 +2,7 @@
 
 namespace App\Services\AiProviders;
 
+use App\Services\AiErrorMessage;
 use Generator;
 use Illuminate\Support\Facades\Log;
 use OpenAI;
@@ -162,7 +163,8 @@ class OpenAiProvider implements AiProviderInterface
                 try {
                     $response = $this->getClient()->chat()->create($payload);
                 } catch (Throwable $e2) {
-                    throw new RuntimeException('Erro na comunicação com a API de IA: '.$e2->getMessage(), 0, $e2);
+                    Log::error('OpenAI generateResponse error (after temperature retry)', ['error' => $e2->getMessage()]);
+                    throw new RuntimeException(AiErrorMessage::fromThrowable($e2), 0, $e2);
                 }
                 // If the provider fails due to tools/parameters with reasoning models, fallback without tools
             } elseif (! empty($payload['tools'])) {
@@ -171,10 +173,12 @@ class OpenAiProvider implements AiProviderInterface
                 try {
                     $response = $this->getClient()->chat()->create($payload);
                 } catch (Throwable $e2) {
-                    throw new RuntimeException('Erro na comunicação com a API de IA: '.$e2->getMessage(), 0, $e2);
+                    Log::error('OpenAI generateResponse error (after tools fallback)', ['error' => $e2->getMessage()]);
+                    throw new RuntimeException(AiErrorMessage::fromThrowable($e2), 0, $e2);
                 }
             } else {
-                throw new RuntimeException('Erro na comunicação com a API de IA: '.$msg, 0, $e);
+                Log::error('OpenAI generateResponse error', ['error' => $msg]);
+                throw new RuntimeException(AiErrorMessage::fromThrowable($e), 0, $e);
             }
         }
 
@@ -307,7 +311,8 @@ class OpenAiProvider implements AiProviderInterface
 
                     return;
                 } catch (Throwable $e2) {
-                    yield ['type' => 'error', 'message' => $e2->getMessage()];
+                    Log::error('OpenAI stream error (after temperature retry)', ['error' => $e2->getMessage()]);
+                    yield ['type' => 'error', 'message' => AiErrorMessage::fromThrowable($e2)];
 
                     return;
                 }
@@ -341,18 +346,20 @@ class OpenAiProvider implements AiProviderInterface
 
                     return;
                 } catch (Throwable $e2) {
+                    Log::error('OpenAI stream error (after tools fallback)', ['error' => $e2->getMessage()]);
                     yield [
                         'type' => 'error',
-                        'message' => $e2->getMessage(),
+                        'message' => AiErrorMessage::fromThrowable($e2),
                     ];
 
                     return;
                 }
             }
 
+            Log::error('OpenAI stream error', ['error' => $msg]);
             yield [
                 'type' => 'error',
-                'message' => $e->getMessage(),
+                'message' => AiErrorMessage::fromThrowable($e),
             ];
         }
     }

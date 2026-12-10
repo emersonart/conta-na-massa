@@ -2,6 +2,7 @@
 
 namespace App\Services\AiProviders;
 
+use App\Services\AiErrorMessage;
 use Gemini;
 use Gemini\Client;
 use Gemini\Data\Content;
@@ -113,7 +114,7 @@ class GeminiProvider implements AiProviderInterface
             ];
         } catch (Throwable $e) {
             Log::error('Gemini Provider generateResponse error', ['message' => $e->getMessage()]);
-            throw new RuntimeException('Erro na comunicação com a API Google Gemini: '.$e->getMessage(), 0, $e);
+            throw new RuntimeException(AiErrorMessage::fromThrowable($e), 0, $e);
         }
     }
 
@@ -174,7 +175,7 @@ class GeminiProvider implements AiProviderInterface
             Log::error('Gemini Provider streamResponse error', ['message' => $e->getMessage()]);
             yield [
                 'type' => 'error',
-                'message' => 'Erro na API Google Gemini: '.$e->getMessage(),
+                'message' => AiErrorMessage::fromThrowable($e),
             ];
         }
     }

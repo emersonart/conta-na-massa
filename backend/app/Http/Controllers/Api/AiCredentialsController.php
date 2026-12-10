@@ -8,6 +8,7 @@ use App\Http\Requests\TestAiCredentialsRequest;
 use App\Http\Requests\UpdateAiCredentialsRequest;
 use App\Models\User;
 use App\Models\UserAiCredential;
+use App\Services\AiErrorMessage;
 use App\Services\AiProviderCatalog;
 use App\Services\AiProviderFactory;
 use App\Services\ExternalUrlValidator;
@@ -15,6 +16,7 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class AiCredentialsController extends Controller
@@ -123,20 +125,28 @@ class AiCredentialsController extends Controller
                 default => $this->probeOpenAiCompatible($baseUrl, $apiKey, $model, $preset),
             };
         } catch (Throwable $e) {
+            Log::warning('Falha ao testar credenciais de IA', [
+                'user_id' => $user->id,
+                'protocol' => $protocol,
+                'error' => $this->scrubSecret($e->getMessage(), $apiKey),
+            ]);
+
             return response()->json([
                 'ok' => false,
-                'message' => $this->scrubSecret('Não foi possível conectar ao provedor: '.$e->getMessage(), $apiKey),
+                'message' => AiErrorMessage::fromThrowable($e),
             ], 422);
         }
 
         if (! $response->successful()) {
-            $detail = $response->json('error.message')
-                ?? $response->json('message')
-                ?? ('HTTP '.$response->status());
+            Log::warning('Provedor de IA rejeitou teste de conexão', [
+                'user_id' => $user->id,
+                'protocol' => $protocol,
+                'status' => $response->status(),
+            ]);
 
             return response()->json([
                 'ok' => false,
-                'message' => $this->scrubSecret('O provedor rejeitou a conexão: '.(string) $detail, $apiKey),
+                'message' => AiErrorMessage::fromStatus($response->status()),
             ], 422);
         }
 
@@ -198,18 +208,26 @@ class AiCredentialsController extends Controller
                 default => $this->queryOpenAiCompatibleModels($baseUrl, $apiKey, $preset),
             };
         } catch (Throwable $e) {
+            Log::warning('Falha ao listar modelos do provedor de IA', [
+                'user_id' => $user->id,
+                'protocol' => $protocol,
+                'error' => $this->scrubSecret($e->getMessage(), $apiKey),
+            ]);
+
             return response()->json([
-                'message' => $this->scrubSecret('Não foi possível buscar os modelos: '.$e->getMessage(), $apiKey),
+                'message' => AiErrorMessage::fromThrowable($e),
             ], 422);
         }
 
         if (! $response->successful()) {
-            $detail = $response->json('error.message')
-                ?? $response->json('message')
-                ?? ('HTTP '.$response->status());
+            Log::warning('Provedor de IA rejeitou listagem de modelos', [
+                'user_id' => $user->id,
+                'protocol' => $protocol,
+                'status' => $response->status(),
+            ]);
 
             return response()->json([
-                'message' => $this->scrubSecret('O provedor rejeitou a listagem de modelos: '.(string) $detail, $apiKey),
+                'message' => AiErrorMessage::fromStatus($response->status()),
             ], 422);
         }
 

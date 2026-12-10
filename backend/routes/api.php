@@ -68,6 +68,7 @@ Route::middleware(['auth:sanctum', 'sentry.user'])->group(function () {
         Route::get('/credentials', [AiCredentialsController::class, 'show']);
         Route::put('/credentials', [AiCredentialsController::class, 'update'])->middleware('throttle:10,1');
         Route::post('/credentials/test', [AiCredentialsController::class, 'test'])->middleware('throttle:10,1');
+        Route::post('/credentials/models', [AiCredentialsController::class, 'models'])->middleware('throttle:15,1');
         Route::delete('/credentials', [AiCredentialsController::class, 'destroy'])->middleware('throttle:10,1');
     });
 });

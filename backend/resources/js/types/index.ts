@@ -158,6 +158,11 @@ export interface AiCredentialsPayload {
   api_key?: string;
 }
 
+export interface AiModelOption {
+  id: string;
+  label: string;
+}
+
 export interface AiCredentialsResponse {
   message?: string;
   credential: AiCredentialSettings;

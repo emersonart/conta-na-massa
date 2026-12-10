@@ -316,4 +316,103 @@ class AiCredentialsTest extends TestCase
         $this->assertStringNotContainsString($secretKey, $failResponse->getContent());
         $this->assertStringContainsString('[REDACTED]', $failResponse->json('message'));
     }
+
+    public function test_fetch_models_supports_openai_compatible_anthropic_and_gemini(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        Http::fake([
+            'https://openrouter.ai/api/v1/models' => Http::response([
+                'data' => [
+                    ['id' => 'openai/gpt-4o-mini', 'name' => 'OpenAI: GPT-4o Mini'],
+                    ['id' => 'anthropic/claude-3.5-haiku', 'name' => 'Anthropic: Claude 3.5 Haiku'],
+                ],
+            ], 200),
+            'https://api.anthropic.com/v1/models*' => Http::response([
+                'data' => [
+                    ['id' => 'claude-3-5-haiku-20241022', 'display_name' => 'Claude 3.5 Haiku'],
+                    ['id' => 'claude-sonnet-4-20250514', 'display_name' => 'Claude Sonnet 4'],
+                ],
+            ], 200),
+            'https://generativelanguage.googleapis.com/v1beta/models*' => Http::response([
+                'models' => [
+                    [
+                        'name' => 'models/gemini-2.0-flash',
+                        'displayName' => 'Gemini 2.0 Flash',
+                        'supportedGenerationMethods' => ['generateContent'],
+                    ],
+                    [
+                        'name' => 'models/text-embedding-004',
+                        'displayName' => 'Embedding 004',
+                        'supportedGenerationMethods' => ['embedContent'],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        // OpenRouter works even without an API key
+        $orResponse = $this->postJson('/api/v1/ai/credentials/models', [
+            'preset' => 'openrouter',
+            'protocol' => 'openai_compatible',
+            'base_url' => 'https://openrouter.ai/api/v1',
+        ]);
+        $orResponse->assertStatus(200)
+            ->assertJsonPath('total', 2)
+            ->assertJsonPath('models.0.id', 'anthropic/claude-3.5-haiku')
+            ->assertJsonPath('models.1.id', 'openai/gpt-4o-mini');
+
+        // Anthropic
+        $anthropicResponse = $this->postJson('/api/v1/ai/credentials/models', [
+            'preset' => 'anthropic',
+            'protocol' => 'anthropic',
+            'base_url' => 'https://api.anthropic.com/v1',
+            'api_key' => 'sk-ant-test-12345678',
+        ]);
+        $anthropicResponse->assertStatus(200)
+            ->assertJsonPath('total', 2)
+            ->assertJsonPath('models.0.id', 'claude-3-5-haiku-20241022');
+
+        // Gemini filters out non-generateContent models
+        $geminiResponse = $this->postJson('/api/v1/ai/credentials/models', [
+            'preset' => 'gemini',
+            'protocol' => 'gemini',
+            'api_key' => 'AIzaTestKey12345678',
+        ]);
+        $geminiResponse->assertStatus(200)
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('models.0.id', 'gemini-2.0-flash');
+    }
+
+    public function test_fetch_models_blocks_ssrf_and_scrubs_secret_on_error(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/ai/credentials/models', [
+            'preset' => 'custom',
+            'protocol' => 'openai_compatible',
+            'base_url' => 'https://127.0.0.1/v1',
+            'api_key' => 'sk-test-12345678',
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['base_url']);
+
+        $secretKey = 'sk-leak-check-9999';
+        Http::fake([
+            'https://api.openai.com/v1/models' => Http::response([
+                'error' => ['message' => "Incorrect API key provided: {$secretKey}"],
+            ], 401),
+        ]);
+
+        $failResponse = $this->postJson('/api/v1/ai/credentials/models', [
+            'preset' => 'openai',
+            'protocol' => 'openai_compatible',
+            'base_url' => 'https://api.openai.com/v1',
+            'api_key' => $secretKey,
+        ]);
+
+        $failResponse->assertStatus(422);
+        $this->assertStringNotContainsString($secretKey, $failResponse->getContent());
+        $this->assertStringContainsString('[REDACTED]', $failResponse->json('message'));
+    }
 }

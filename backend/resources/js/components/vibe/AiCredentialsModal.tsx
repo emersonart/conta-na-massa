@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -8,6 +9,8 @@ import {
   KeyRound,
   Lock,
   PlugZap,
+  RefreshCw,
+  Search,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -16,7 +19,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Badge } from '../ui/Badge';
 import { useAiStore } from '../../stores/aiStore';
-import type { AiProtocol } from '../../types';
+import type { AiModelOption, AiProtocol } from '../../types';
 
 interface AiCredentialsModalProps {
   isOpen: boolean;
@@ -43,6 +46,7 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     fetchCredentials,
     saveCredentials,
     testCredentials,
+    fetchProviderModels,
     deleteCredentials,
   } = useAiStore();
 
@@ -54,6 +58,12 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
   const [apiKey, setApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
 
+  const [availableModels, setAvailableModels] = useState<AiModelOption[]>([]);
+  const [modelSearch, setModelSearch] = useState('');
+  const [isFetchingModels, setIsFetchingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [isModelsListOpen, setIsModelsListOpen] = useState(false);
+
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -64,8 +74,29 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     setFeedback(null);
     setApiKey('');
     setShowApiKey(false);
+    setAvailableModels([]);
+    setModelSearch('');
+    setModelsError(null);
+    setIsModelsListOpen(false);
     fetchCredentials();
   }, [isOpen]);
+
+  useEffect(() => {
+    setAvailableModels([]);
+    setModelSearch('');
+    setModelsError(null);
+    setIsModelsListOpen(false);
+  }, [preset, protocol, baseUrl]);
+
+  const filteredModels = useMemo(() => {
+    const query = modelSearch.trim().toLowerCase();
+    if (!query) return availableModels;
+    return availableModels.filter(
+      (item) =>
+        item.id.toLowerCase().includes(query) ||
+        item.label.toLowerCase().includes(query)
+    );
+  }, [availableModels, modelSearch]);
 
   useEffect(() => {
     if (!credentials) return;
@@ -116,6 +147,33 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
     if (nextProtocol === 'openai_compatible' && !baseUrl.trim()) {
       setBaseUrl('https://api.openai.com/v1');
       if (!model.trim()) setModel('gpt-4o-mini');
+    }
+  };
+
+  const handleFetchModels = async () => {
+    setModelsError(null);
+    setIsFetchingModels(true);
+    try {
+      const models = await fetchProviderModels({
+        preset,
+        protocol,
+        base_url: protocol === 'gemini' ? null : baseUrl.trim() || null,
+        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+      });
+      setAvailableModels(models);
+      setModelSearch('');
+      if (models.length === 0) {
+        setIsModelsListOpen(false);
+        setModelsError('Nenhum modelo retornado pelo provedor. Você pode digitar o ID manualmente.');
+      } else {
+        setIsModelsListOpen(true);
+      }
+    } catch (err: any) {
+      setAvailableModels([]);
+      setIsModelsListOpen(false);
+      setModelsError(extractApiError(err, 'Não foi possível listar os modelos deste provedor.'));
+    } finally {
+      setIsFetchingModels(false);
     }
   };
 
@@ -323,21 +381,112 @@ export const AiCredentialsModal: React.FC<AiCredentialsModalProps> = ({ isOpen, 
                     </select>
                   </div>
 
-                  <Input
-                    label="Modelo"
-                    placeholder={
-                      protocol === 'anthropic'
-                        ? 'claude-3-5-haiku-20241022'
-                        : protocol === 'gemini'
-                        ? 'gemini-2.0-flash'
-                        : 'openai/gpt-4o-mini'
-                    }
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    required={isActive}
-                    helperText="Qualquer identificador aceito pelo seu provedor."
-                  />
+                  <div className="w-full flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="ai-model-input" className="text-xs sm:text-sm font-semibold text-[#343A40]">
+                        Modelo
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleFetchModels}
+                        disabled={isFetchingModels || isSaving || isTesting}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#E85D04] hover:text-[#DC2F02] disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isFetchingModels ? 'animate-spin' : ''}`} />
+                        {isFetchingModels ? 'Buscando...' : 'Buscar modelos'}
+                      </button>
+                    </div>
+                    <input
+                      id="ai-model-input"
+                      type="text"
+                      placeholder={
+                        protocol === 'anthropic'
+                          ? 'claude-3-5-haiku-20241022'
+                          : protocol === 'gemini'
+                          ? 'gemini-2.0-flash'
+                          : 'openai/gpt-4o-mini'
+                      }
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      required={isActive}
+                      className="w-full min-h-[44px] rounded-xl border border-[#E5DDD0] bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#212529] placeholder:text-slate-400 focus:border-[#E85D04] focus:outline-none focus:ring-3 focus:ring-[#E85D04]/15 transition-all shadow-2xs"
+                    />
+                    <p className="text-xs text-slate-500">
+                      Digite manualmente ou clique em &ldquo;Buscar modelos&rdquo;.
+                    </p>
+                  </div>
                 </div>
+
+                {modelsError && (
+                  <p className="text-xs font-medium text-rose-600">{modelsError}</p>
+                )}
+
+                {isModelsListOpen && availableModels.length > 0 && (
+                  <div className="rounded-2xl border border-[#E5DDD0] bg-[#FDFBF7] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#343A40]">
+                        {availableModels.length} modelo(s) disponíveis
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsModelsListOpen(false)}
+                        className="text-xs text-slate-500 hover:text-[#212529] cursor-pointer"
+                      >
+                        Fechar lista
+                      </button>
+                    </div>
+
+                    {availableModels.length > 8 && (
+                      <div className="relative flex items-center">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={modelSearch}
+                          onChange={(e) => setModelSearch(e.target.value)}
+                          placeholder={`Filtrar entre ${availableModels.length} modelos...`}
+                          className="w-full rounded-xl border border-[#E5DDD0] bg-white pl-8 pr-3 py-1.5 text-xs text-[#212529] placeholder:text-slate-400 focus:border-[#E85D04] focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <div className="max-h-48 overflow-y-auto divide-y divide-[#E5DDD0]/60 rounded-xl border border-[#E5DDD0] bg-white">
+                      {filteredModels.length === 0 ? (
+                        <div className="p-3 text-xs text-slate-500 text-center">
+                          Nenhum modelo encontrado para &ldquo;{modelSearch}&rdquo;.
+                        </div>
+                      ) : (
+                        filteredModels.map((item) => {
+                          const isSelected = model.trim() === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setModel(item.id);
+                                setIsModelsListOpen(false);
+                              }}
+                              className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FFF4ED] text-[#E85D04] font-semibold'
+                                  : 'text-[#212529] hover:bg-[#FDFBF7]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <span className="block font-mono truncate">{item.id}</span>
+                                {item.label && item.label !== item.id && (
+                                  <span className="block text-[11px] text-slate-500 truncate">
+                                    {item.label}
+                                  </span>
+                                )}
+                              </div>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#E85D04]" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Base URL for OpenAI-compatible & Anthropic */}
                 {protocol !== 'gemini' && (

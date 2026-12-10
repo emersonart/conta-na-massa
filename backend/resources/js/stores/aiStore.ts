@@ -5,7 +5,9 @@ import type {
   AiCredentialsPayload,
   AiCredentialsResponse,
   AiMessage,
+  AiModelOption,
   AiPresetOption,
+  AiProtocol,
   AiProtocolOption,
   AiRuntimeInfo,
   AiSecurityInfo,
@@ -43,6 +45,12 @@ interface AiState {
   fetchCredentials: () => Promise<AiCredentialsResponse | null>;
   saveCredentials: (payload: AiCredentialsPayload) => Promise<AiCredentialsResponse>;
   testCredentials: (payload: Omit<AiCredentialsPayload, 'is_active'>) => Promise<{ ok: boolean; message: string }>;
+  fetchProviderModels: (payload: {
+    preset: string;
+    protocol: AiProtocol;
+    base_url: string | null;
+    api_key?: string;
+  }) => Promise<AiModelOption[]>;
   deleteCredentials: () => Promise<AiCredentialsResponse>;
   stats: any | null;
   fetchStats: () => Promise<void>;
@@ -336,6 +344,14 @@ export const useAiStore = create<AiState>((set, get) => ({
       ok: response.data.ok,
       message: response.data.message,
     };
+  },
+
+  fetchProviderModels: async (payload) => {
+    const response = await apiClient.post<{ models: AiModelOption[]; total: number }>(
+      '/ai/credentials/models',
+      payload
+    );
+    return response.data.models || [];
   },
 
   deleteCredentials: async () => {

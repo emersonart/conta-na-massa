@@ -220,5 +220,8 @@ Salva ou atualiza as credenciais próprias de IA do usuário autenticado (`is_ac
 ### `POST /api/v1/ai/credentials/test`
 Valida a conectividade e a autenticação com o provedor/modelo informado (ou com a chave já salva do usuário) antes de ativar.
 
+### `POST /api/v1/ai/credentials/models`
+Consulta os modelos disponíveis no provedor configurado (OpenAI-compatible, Anthropic ou Gemini), usando a chave informada ou a chave salva do usuário. Para OpenRouter também funciona sem chave informada.
+
 ### `DELETE /api/v1/ai/credentials`
 Remove as credenciais próprias armazenadas pelo usuário e retorna o Modo Vibe para o provedor padrão do sistema.

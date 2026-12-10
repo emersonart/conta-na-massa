@@ -5,7 +5,7 @@ import { useIngredientStore } from './ingredientStore';
 import { useRecipeStore } from './recipeStore';
 import { trackEvent } from '../analytics/umami';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 interface AiState {
   messages: AiMessage[];

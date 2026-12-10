@@ -6,7 +6,6 @@ use Gemini;
 use Gemini\Client;
 use Gemini\Data\Content;
 use Gemini\Data\FunctionDeclaration;
-use Gemini\Data\Part;
 use Gemini\Data\Schema;
 use Gemini\Data\Tool;
 use Gemini\Enums\DataType;
@@ -19,7 +18,9 @@ use Throwable;
 class GeminiProvider implements AiProviderInterface
 {
     protected string $apiKey;
+
     protected string $model;
+
     protected ?Client $client = null;
 
     public function __construct(?string $apiKey = null, ?string $model = null)
@@ -33,28 +34,40 @@ class GeminiProvider implements AiProviderInterface
         return 'gemini';
     }
 
+    public function getModel(): string
+    {
+        return $this->model;
+    }
+
     protected function getClient(): Client
     {
         if ($this->client === null) {
             $this->client = Gemini::client($this->apiKey);
         }
+
         return $this->client;
     }
 
     public function generateResponse(string $systemPrompt, array $messages, array $tools = []): array
     {
         if (empty($this->apiKey)) {
-            return (new OpenAiProvider())->generateResponse($systemPrompt, $messages, $tools);
+            $lastUserMsg = end($messages)['content'] ?? '';
+
+            return [
+                'reply' => "💡 [Modo Demonstração] Chave do Google Gemini não configurada. Recebi: \"{$lastUserMsg}\". Configure suas credenciais no Modo Vibe ou no `.env`.",
+                'tool_calls' => [],
+                'usage' => [],
+            ];
         }
 
         try {
             $model = $this->getClient()->generativeModel(model: $this->model);
 
-            if (!empty($systemPrompt)) {
+            if (! empty($systemPrompt)) {
                 $model = $model->withSystemInstruction($systemPrompt);
             }
 
-            if (!empty($tools)) {
+            if (! empty($tools)) {
                 $model = $model->withTool($this->buildGeminiTool($tools));
             }
 
@@ -65,6 +78,7 @@ class GeminiProvider implements AiProviderInterface
             foreach ($messages as $i => $msg) {
                 if ($i === $totalMessages - 1 && $msg['role'] === 'user') {
                     $lastUserMessage = (string) $msg['content'];
+
                     continue;
                 }
                 $history[] = Content::parse(
@@ -80,7 +94,7 @@ class GeminiProvider implements AiProviderInterface
             $toolCalls = [];
 
             foreach ($response->parts() as $part) {
-                if (!empty($part->text)) {
+                if (! empty($part->text)) {
                     $reply .= $part->text;
                 }
                 if ($part->functionCall !== null) {
@@ -99,25 +113,26 @@ class GeminiProvider implements AiProviderInterface
             ];
         } catch (Throwable $e) {
             Log::error('Gemini Provider generateResponse error', ['message' => $e->getMessage()]);
-            throw new RuntimeException('Erro na comunicação com a API Google Gemini: ' . $e->getMessage(), 0, $e);
+            throw new RuntimeException('Erro na comunicação com a API Google Gemini: '.$e->getMessage(), 0, $e);
         }
     }
 
     public function streamResponse(string $systemPrompt, array $messages, array $tools = []): Generator
     {
         if (empty($this->apiKey)) {
-            yield ['type' => 'text', 'content' => "💡 [Modo Demonstração] Chave do Google Gemini não configurada no `.env`."];
+            yield ['type' => 'text', 'content' => '💡 [Modo Demonstração] Chave do Google Gemini não configurada. Configure suas credenciais no Modo Vibe ou no `.env`.'];
+
             return;
         }
 
         try {
             $model = $this->getClient()->generativeModel(model: $this->model);
 
-            if (!empty($systemPrompt)) {
+            if (! empty($systemPrompt)) {
                 $model = $model->withSystemInstruction($systemPrompt);
             }
 
-            if (!empty($tools)) {
+            if (! empty($tools)) {
                 $model = $model->withTool($this->buildGeminiTool($tools));
             }
 
@@ -128,6 +143,7 @@ class GeminiProvider implements AiProviderInterface
             foreach ($messages as $i => $msg) {
                 if ($i === $totalMessages - 1 && $msg['role'] === 'user') {
                     $lastUserMessage = (string) $msg['content'];
+
                     continue;
                 }
                 $history[] = Content::parse(
@@ -141,7 +157,7 @@ class GeminiProvider implements AiProviderInterface
 
             foreach ($stream as $response) {
                 foreach ($response->parts() as $part) {
-                    if (!empty($part->text)) {
+                    if (! empty($part->text)) {
                         yield ['type' => 'text', 'content' => $part->text];
                     }
                     if ($part->functionCall !== null) {
@@ -158,7 +174,7 @@ class GeminiProvider implements AiProviderInterface
             Log::error('Gemini Provider streamResponse error', ['message' => $e->getMessage()]);
             yield [
                 'type' => 'error',
-                'message' => 'Erro na API Google Gemini: ' . $e->getMessage(),
+                'message' => 'Erro na API Google Gemini: '.$e->getMessage(),
             ];
         }
     }
@@ -170,9 +186,10 @@ class GeminiProvider implements AiProviderInterface
             $declarations[] = new FunctionDeclaration(
                 name: $tool['name'],
                 description: $tool['description'] ?? '',
-                parameters: !empty($tool['parameters']) ? $this->convertJsonSchemaToGeminiSchema($tool['parameters']) : null,
+                parameters: ! empty($tool['parameters']) ? $this->convertJsonSchemaToGeminiSchema($tool['parameters']) : null,
             );
         }
+
         return new Tool(functionDeclarations: $declarations);
     }
 
@@ -190,7 +207,7 @@ class GeminiProvider implements AiProviderInterface
         };
 
         $properties = null;
-        if (!empty($schema['properties']) && is_array($schema['properties'])) {
+        if (! empty($schema['properties']) && is_array($schema['properties'])) {
             $properties = [];
             foreach ($schema['properties'] as $key => $prop) {
                 $properties[$key] = $this->convertJsonSchemaToGeminiSchema($prop);
@@ -198,7 +215,7 @@ class GeminiProvider implements AiProviderInterface
         }
 
         $items = null;
-        if (!empty($schema['items']) && is_array($schema['items'])) {
+        if (! empty($schema['items']) && is_array($schema['items'])) {
             $items = $this->convertJsonSchemaToGeminiSchema($schema['items']);
         }
 

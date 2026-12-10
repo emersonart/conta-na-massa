@@ -12,21 +12,41 @@ use Throwable;
 class OpenAiProvider implements AiProviderInterface
 {
     protected string $apiKey;
+
     protected string $baseUrl;
+
     protected string $model;
+
+    protected string $providerName;
+
+    /** @var array<string, string> */
+    protected array $extraHeaders;
+
     protected ?Client $client = null;
 
-    public function __construct(?string $apiKey = null, ?string $baseUrl = null, ?string $model = null)
-    {
+    public function __construct(
+        ?string $apiKey = null,
+        ?string $baseUrl = null,
+        ?string $model = null,
+        ?string $providerName = null,
+        array $extraHeaders = []
+    ) {
         $this->apiKey = $apiKey ?? (string) config('services.ai.openai.key', env('OPENAI_API_KEY', ''));
         $baseUrlConfig = $baseUrl ?? (string) config('services.ai.openai.base_url', env('OPENAI_BASE_URL', ''));
-        $this->baseUrl = !empty($baseUrlConfig) ? rtrim($baseUrlConfig, '/') : 'https://api.openai.com/v1';
+        $this->baseUrl = ! empty($baseUrlConfig) ? rtrim($baseUrlConfig, '/') : 'https://api.openai.com/v1';
         $this->model = $model ?? (string) config('services.ai.openai.model', env('OPENAI_MODEL', 'gpt-4o-mini'));
+        $this->providerName = $providerName ?: 'openai';
+        $this->extraHeaders = $extraHeaders;
     }
 
     public function getName(): string
     {
-        return 'openai';
+        return $this->providerName;
+    }
+
+    public function getModel(): string
+    {
+        return $this->model;
     }
 
     protected function getClient(): Client
@@ -36,6 +56,10 @@ class OpenAiProvider implements AiProviderInterface
 
             if ($this->baseUrl !== 'https://api.openai.com/v1') {
                 $factory = $factory->withBaseUri($this->baseUrl);
+            }
+
+            foreach ($this->extraHeaders as $headerName => $headerValue) {
+                $factory = $factory->withHttpHeader((string) $headerName, (string) $headerValue);
             }
 
             $this->client = $factory->make();
@@ -56,7 +80,7 @@ class OpenAiProvider implements AiProviderInterface
     protected function supportsTemperature(string $model): bool
     {
         // Models known NOT to support custom temperature
-        return !preg_match('/(^o1|^o3|^o4|gpt-5|deepseek-r1)/i', $model);
+        return ! preg_match('/(^o1|^o3|^o4|gpt-5|deepseek-r1)/i', $model);
     }
 
     protected function buildPayload(string $systemPrompt, array $messages, array $tools = []): array
@@ -75,15 +99,17 @@ class OpenAiProvider implements AiProviderInterface
                     'tool_call_id' => $msg['tool_call_id'],
                     'content' => (string) $msg['content'],
                 ];
+
                 continue;
             }
 
-            if ($role === 'assistant' && !empty($msg['tool_calls'])) {
+            if ($role === 'assistant' && ! empty($msg['tool_calls'])) {
                 $formattedMessages[] = [
                     'role' => 'assistant',
                     'content' => $msg['content'] ?? null,
                     'tool_calls' => $msg['tool_calls'],
                 ];
+
                 continue;
             }
 
@@ -100,7 +126,7 @@ class OpenAiProvider implements AiProviderInterface
 
         if ($this->isReasoningModel($this->model)) {
             // Reasoning models do not accept custom temperature
-            if (!empty($tools)) {
+            if (! empty($tools)) {
                 $payload['tools'] = $this->formatToolsForOpenAi($tools);
                 $payload['tool_choice'] = 'auto';
                 $payload['reasoning_effort'] = 'none';
@@ -109,7 +135,7 @@ class OpenAiProvider implements AiProviderInterface
             if ($this->supportsTemperature($this->model)) {
                 $payload['temperature'] = 0.4;
             }
-            if (!empty($tools)) {
+            if (! empty($tools)) {
                 $payload['tools'] = $this->formatToolsForOpenAi($tools);
                 $payload['tool_choice'] = 'auto';
             }
@@ -136,19 +162,19 @@ class OpenAiProvider implements AiProviderInterface
                 try {
                     $response = $this->getClient()->chat()->create($payload);
                 } catch (Throwable $e2) {
-                    throw new RuntimeException('Erro na comunicação com a API de IA: ' . $e2->getMessage(), 0, $e2);
+                    throw new RuntimeException('Erro na comunicação com a API de IA: '.$e2->getMessage(), 0, $e2);
                 }
-            // If the provider fails due to tools/parameters with reasoning models, fallback without tools
-            } elseif (!empty($payload['tools'])) {
+                // If the provider fails due to tools/parameters with reasoning models, fallback without tools
+            } elseif (! empty($payload['tools'])) {
                 Log::warning('OpenAI tool call failed, retrying without tools', ['error' => $msg]);
                 unset($payload['tools'], $payload['tool_choice'], $payload['reasoning_effort']);
                 try {
                     $response = $this->getClient()->chat()->create($payload);
                 } catch (Throwable $e2) {
-                    throw new RuntimeException('Erro na comunicação com a API de IA: ' . $e2->getMessage(), 0, $e2);
+                    throw new RuntimeException('Erro na comunicação com a API de IA: '.$e2->getMessage(), 0, $e2);
                 }
             } else {
-                throw new RuntimeException('Erro na comunicação com a API de IA: ' . $msg, 0, $e);
+                throw new RuntimeException('Erro na comunicação com a API de IA: '.$msg, 0, $e);
             }
         }
 
@@ -156,7 +182,7 @@ class OpenAiProvider implements AiProviderInterface
         $reply = $choice?->message?->content ?? '';
         $toolCalls = [];
 
-        if (!empty($choice?->message?->toolCalls)) {
+        if (! empty($choice?->message?->toolCalls)) {
             foreach ($choice->message->toolCalls as $tc) {
                 $args = json_decode($tc->function->arguments, true) ?? [];
                 $toolCalls[] = [
@@ -180,7 +206,8 @@ class OpenAiProvider implements AiProviderInterface
     public function streamResponse(string $systemPrompt, array $messages, array $tools = []): Generator
     {
         if (empty($this->apiKey)) {
-            yield ['type' => 'text', 'content' => "💡 [Modo Demonstração] Chave da API não configurada no `.env`."];
+            yield ['type' => 'text', 'content' => '💡 [Modo Demonstração] Nenhuma chave de API configurada. Configure suas credenciais no botão de chave acima ou no `.env` do servidor.'];
+
             return;
         }
 
@@ -196,13 +223,13 @@ class OpenAiProvider implements AiProviderInterface
 
             foreach ($stream as $response) {
                 $choice = $response->choices[0] ?? null;
-                if (!$choice) {
+                if (! $choice) {
                     continue;
                 }
 
                 $delta = $choice->delta;
 
-                if (!empty($delta->content)) {
+                if (! empty($delta->content)) {
                     $yieldedAnyText = true;
                     yield [
                         'type' => 'text',
@@ -220,10 +247,10 @@ class OpenAiProvider implements AiProviderInterface
                     ];
                 }
 
-                if (!empty($delta->toolCalls)) {
+                if (! empty($delta->toolCalls)) {
                     foreach ($delta->toolCalls as $tc) {
                         $idx = $tc->index ?? 0;
-                        if (!isset($accumulatedToolCalls[$idx])) {
+                        if (! isset($accumulatedToolCalls[$idx])) {
                             $accumulatedToolCalls[$idx] = [
                                 'id' => $tc->id ?? '',
                                 'name' => $tc->function?->name ?? '',
@@ -231,13 +258,13 @@ class OpenAiProvider implements AiProviderInterface
                             ];
                         }
 
-                        if (!empty($tc->id)) {
+                        if (! empty($tc->id)) {
                             $accumulatedToolCalls[$idx]['id'] = $tc->id;
                         }
-                        if (!empty($tc->function?->name)) {
+                        if (! empty($tc->function?->name)) {
                             $accumulatedToolCalls[$idx]['name'] = $tc->function->name;
                         }
-                        if (!empty($tc->function?->arguments)) {
+                        if (! empty($tc->function?->arguments)) {
                             $accumulatedToolCalls[$idx]['arguments'] .= $tc->function->arguments;
                         }
                     }
@@ -245,7 +272,7 @@ class OpenAiProvider implements AiProviderInterface
             }
 
             foreach ($accumulatedToolCalls as $tc) {
-                if (!empty($tc['name'])) {
+                if (! empty($tc['name'])) {
                     $args = json_decode($tc['arguments'], true) ?? [];
                     yield [
                         'type' => 'tool_call',
@@ -259,13 +286,13 @@ class OpenAiProvider implements AiProviderInterface
             $msg = $e->getMessage();
 
             // Retry without temperature if the model doesn't support it
-            if (!$yieldedAnyText && isset($payload['temperature']) && str_contains($msg, 'temperature')) {
+            if (! $yieldedAnyText && isset($payload['temperature']) && str_contains($msg, 'temperature')) {
                 unset($payload['temperature']);
                 try {
                     $stream = $this->getClient()->chat()->createStreamed($payload);
                     foreach ($stream as $response) {
                         $choice = $response->choices[0] ?? null;
-                        if ($choice && !empty($choice->delta->content)) {
+                        if ($choice && ! empty($choice->delta->content)) {
                             yield ['type' => 'text', 'content' => $choice->delta->content];
                         }
                         if (isset($response->usage) && $response->usage) {
@@ -277,9 +304,11 @@ class OpenAiProvider implements AiProviderInterface
                             ];
                         }
                     }
+
                     return;
                 } catch (Throwable $e2) {
                     yield ['type' => 'error', 'message' => $e2->getMessage()];
+
                     return;
                 }
             }
@@ -287,13 +316,13 @@ class OpenAiProvider implements AiProviderInterface
             Log::warning('Erro no stream OpenAI, tentando fallback...', ['error' => $msg]);
 
             // If we failed before yielding any text and tools were present, retry without tools
-            if (!$yieldedAnyText && !empty($payload['tools'])) {
+            if (! $yieldedAnyText && ! empty($payload['tools'])) {
                 unset($payload['tools'], $payload['tool_choice'], $payload['reasoning_effort']);
                 try {
                     $stream = $this->getClient()->chat()->createStreamed($payload);
                     foreach ($stream as $response) {
                         $choice = $response->choices[0] ?? null;
-                        if ($choice && !empty($choice->delta->content)) {
+                        if ($choice && ! empty($choice->delta->content)) {
                             yield [
                                 'type' => 'text',
                                 'content' => $choice->delta->content,
@@ -309,12 +338,14 @@ class OpenAiProvider implements AiProviderInterface
                             ];
                         }
                     }
+
                     return;
                 } catch (Throwable $e2) {
                     yield [
                         'type' => 'error',
                         'message' => $e2->getMessage(),
                     ];
+
                     return;
                 }
             }
@@ -339,14 +370,16 @@ class OpenAiProvider implements AiProviderInterface
                 ],
             ];
         }
+
         return $formatted;
     }
 
     protected function generateOfflineMockResponse(array $messages): array
     {
         $lastUserMsg = end($messages)['content'] ?? '';
+
         return [
-            'reply' => "💡 [Modo Demonstração] Recebi sua dúvida: \"{$lastUserMsg}\". Configure sua chave no `.env` para respostas completas!",
+            'reply' => "💡 [Modo Demonstração] Recebi sua dúvida: \"{$lastUserMsg}\". Configure suas credenciais de IA no Modo Vibe ou no `.env` para respostas completas!",
             'tool_calls' => [],
             'usage' => ['total_tokens' => 0],
         ];

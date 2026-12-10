@@ -12,11 +12,13 @@ interface AiProviderInterface
     public function getName(): string;
 
     /**
+     * Active model identifier used by this provider instance.
+     */
+    public function getModel(): string;
+
+    /**
      * Send synchronous prompt to the AI provider.
      *
-     * @param string $systemPrompt
-     * @param array $messages
-     * @param array $tools
      * @return array Array containing 'reply', 'tool_calls', 'usage'
      */
     public function generateResponse(string $systemPrompt, array $messages, array $tools = []): array;
@@ -26,11 +28,6 @@ interface AiProviderInterface
      * Yields items like:
      * - ['type' => 'text', 'content' => string]
      * - ['type' => 'tool_call', 'name' => string, 'arguments' => array]
-     *
-     * @param string $systemPrompt
-     * @param array $messages
-     * @param array $tools
-     * @return Generator
      */
     public function streamResponse(string $systemPrompt, array $messages, array $tools = []): Generator;
 }

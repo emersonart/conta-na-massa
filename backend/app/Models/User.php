@@ -80,4 +80,9 @@ class User extends Authenticatable
     {
         return $this->hasOne(AiUserProfile::class);
     }
+
+    public function aiCredential(): HasOne
+    {
+        return $this->hasOne(UserAiCredential::class);
+    }
 }

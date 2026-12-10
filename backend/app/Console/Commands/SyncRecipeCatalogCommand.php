@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Services\CatalogSources\AfroditeJsonSource;
 use App\Services\CatalogSources\CooklangSource;
 use App\Services\CatalogSources\LocalJsonSource;
 use App\Services\CatalogSources\RemoteJsonSource;
+use App\Services\CatalogSources\TheMealDbSource;
 use App\Services\CatalogSources\WikilivrosSource;
 use App\Services\CatalogSyncService;
 use Illuminate\Console\Command;
@@ -13,10 +15,11 @@ use Throwable;
 class SyncRecipeCatalogCommand extends Command
 {
     protected $signature = 'catalog:sync
-        {--source=local : Fonte de dados (local, remote-json, cooklang, wikilivros)}
-        {--url= : URL remota (para remote-json)}
+        {--source=local : Fonte de dados (local, remote-json, cooklang, wikilivros, afrodite, themealdb)}
+        {--url= : URL remota (para remote-json ou afrodite)}
         {--path= : Caminho local do arquivo JSON ou pasta Cooklang}
-        {--category=Bolos : Categoria do Wikilivros}
+        {--category=Bolos : Categoria (ex: Bolos/Doces no Wikilivros, Dessert no TheMealDB)}
+        {--filter= : Palavras-chave CSV para filtrar receitas (usado em afrodite; "all" para importar sem filtro)}
         {--limit=30 : Limite de receitas a buscar}
         {--dry-run : Simula a sincronização sem gravar no banco}';
 
@@ -27,7 +30,9 @@ class SyncRecipeCatalogCommand extends Command
         LocalJsonSource $localJsonSource,
         RemoteJsonSource $remoteJsonSource,
         CooklangSource $cooklangSource,
-        WikilivrosSource $wikilivrosSource
+        WikilivrosSource $wikilivrosSource,
+        AfroditeJsonSource $afroditeJsonSource,
+        TheMealDbSource $theMealDbSource
     ): int {
         $sourceName = strtolower((string) $this->option('source'));
         $dryRun = (bool) $this->option('dry-run');
@@ -37,11 +42,13 @@ class SyncRecipeCatalogCommand extends Command
             'remote-json', 'remote_json' => $remoteJsonSource,
             'cooklang' => $cooklangSource,
             'wikilivros' => $wikilivrosSource,
+            'afrodite', 'afrodite-json', 'afrodite_json' => $afroditeJsonSource,
+            'themealdb' => $theMealDbSource,
             default => null,
         };
 
         if ($source === null) {
-            $this->error("Fonte desconhecida: {$sourceName}. Use: local, remote-json, cooklang ou wikilivros.");
+            $this->error("Fonte desconhecida: {$sourceName}. Use: local, remote-json, cooklang, wikilivros, afrodite ou themealdb.");
 
             return self::FAILURE;
         }
@@ -50,6 +57,7 @@ class SyncRecipeCatalogCommand extends Command
             'url' => $this->option('url'),
             'path' => $this->option('path'),
             'category' => $this->option('category'),
+            'filter' => $this->option('filter'),
             'limit' => $this->option('limit') ? (int) $this->option('limit') : null,
         ], fn ($v) => $v !== null && $v !== '');
 

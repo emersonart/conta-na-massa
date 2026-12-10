@@ -101,13 +101,18 @@ class CatalogSyncServiceTest extends TestCase
     public function test_wikilivros_sync_parses_wikitext_and_sets_cc_by_sa_license(): void
     {
         $wikitext = <<<WIKI
-== Ingredientes ==
-* 2 xícaras de [[Farinha de trigo]]
-* 1 lata de '''Leite condensado'''
+== Bolo areia - 1 ==
+==='''Ingredientes e Preparo:'''===
+
+* 2 xícaras (chá) de [[Farinha de trigo]] --
+* 1 lata de '''Leite condensado''';
+* 1 colher (sopa) de margarina;
 * 3 ovos
 
-== Modo de preparo ==
-Misture tudo e asse em forno médio por 35 minutos.
+:'''Preparo:'''
+
+# Bata a margarina e misture os ingredientes.
+# Asse por 35 minutos.
 WIKI;
 
         Http::fake([
@@ -115,7 +120,8 @@ WIKI;
                 ->push([
                     'query' => [
                         'categorymembers' => [
-                            ['pageid' => 12345, 'title' => 'Livro de receitas/Bolo simples'],
+                            ['pageid' => 8832, 'title' => 'Livro de receitas/Bolos'],
+                            ['pageid' => 12345, 'title' => 'Livro de receitas/Bolo areia'],
                         ],
                     ],
                 ], 200)
@@ -124,7 +130,7 @@ WIKI;
                         'pages' => [
                             '12345' => [
                                 'pageid' => 12345,
-                                'title' => 'Livro de receitas/Bolo simples',
+                                'title' => 'Livro de receitas/Bolo areia',
                                 'revisions' => [
                                     [
                                         'slots' => [
@@ -146,14 +152,125 @@ WIKI;
             ->expectsOutputToContain('1 criada(s)')
             ->assertExitCode(0);
 
-        $recipe = CatalogRecipe::where('slug', 'bolo-simples')->first();
+        Http::assertSent(function ($request) {
+            $data = $request->data();
+            if (($data['list'] ?? null) === 'categorymembers') {
+                return ($data['cmtitle'] ?? '') === 'Categoria:Bolos';
+            }
+
+            return true;
+        });
+
+        $recipe = CatalogRecipe::where('slug', 'bolo-areia')->first();
         $this->assertNotNull($recipe);
         $this->assertEquals('wikilivros', $recipe->source);
         $this->assertEquals('CC BY-SA 4.0', $recipe->license);
         $this->assertStringContainsString('pt.wikibooks.org', (string) $recipe->source_url);
-        $this->assertCount(3, $recipe->ingredients);
+        $this->assertCount(4, $recipe->ingredients);
         $this->assertEquals(240.0, $recipe->ingredients[0]['quantity']);
         $this->assertEquals(395.0, $recipe->ingredients[1]['quantity']);
+        $this->assertEquals(15.0, $recipe->ingredients[2]['quantity']);
+        $this->assertEquals('colher_sopa', $recipe->ingredients[2]['display_unit']);
+        $this->assertStringContainsString('1. Bata a margarina', $recipe->instructions);
+    }
+
+    public function test_afrodite_json_sync_filters_and_normalizes_recipes(): void
+    {
+        Http::fake([
+            'https://raw.githubusercontent.com/adrianosferreira/afrodite.json/master/afrodite.json' => Http::response([
+                [
+                    '_id' => ['$oid' => '5744eff20ca7832b5c745a48'],
+                    'nome' => 'Brownie de Chocolate com Gengibre',
+                    'secao' => [
+                        [
+                            'nome' => ' Ingredientes',
+                            'conteudo' => [
+                                '250 g de chocolate meio amargo',
+                                '200 g de manteiga sem sal',
+                                '1 colher (chá) de fermento em pó',
+                                "\u{00A0}",
+                            ],
+                        ],
+                        [
+                            'nome' => ' Modo de Preparo',
+                            'conteudo' => [
+                                '1 - Derreta o chocolate com a manteiga.',
+                                '2 - Asse a 180°C por 35 minutos.',
+                            ],
+                        ],
+                    ],
+                ],
+                [
+                    '_id' => ['$oid' => '5744eff20ca7832b5c745a49'],
+                    'nome' => 'Salada Verde Simples',
+                    'secao' => [
+                        ['nome' => ' Ingredientes', 'conteudo' => ['1 alface']],
+                        ['nome' => ' Modo de Preparo', 'conteudo' => ['Lave e sirva.']],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->artisan('catalog:sync', [
+            '--source' => 'afrodite',
+            '--limit' => 10,
+        ])
+            ->expectsOutputToContain('1 criada(s)')
+            ->assertExitCode(0);
+
+        $recipe = CatalogRecipe::where('slug', 'brownie-de-chocolate-com-gengibre')->first();
+        $this->assertNotNull($recipe);
+        $this->assertEquals('afrodite_json', $recipe->source);
+        $this->assertCount(3, $recipe->ingredients);
+        $this->assertEquals(4.0, $recipe->ingredients[2]['quantity']);
+        $this->assertDatabaseMissing('catalog_recipes', ['slug' => 'salada-verde-simples']);
+    }
+
+    public function test_themealdb_sync_imports_desserts_and_converts_measures(): void
+    {
+        Http::fake([
+            'https://www.themealdb.com/api/json/v1/1/filter.php*' => Http::response([
+                'meals' => [
+                    ['idMeal' => '53049', 'strMeal' => 'Apam balik'],
+                ],
+            ], 200),
+            'https://www.themealdb.com/api/json/v1/1/lookup.php*' => Http::response([
+                'meals' => [
+                    [
+                        'idMeal' => '53049',
+                        'strMeal' => 'Apam balik',
+                        'strCategory' => 'Dessert',
+                        'strArea' => 'Malaysian',
+                        'strInstructions' => 'Mix milk, oil and egg together.',
+                        'strIngredient1' => 'Milk',
+                        'strMeasure1' => '200ml',
+                        'strIngredient2' => 'Flour',
+                        'strMeasure2' => '2 cups',
+                        'strIngredient3' => 'Butter',
+                        'strMeasure3' => '2 oz',
+                        'strIngredient4' => '',
+                        'strMeasure4' => '',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->artisan('catalog:sync', [
+            '--source' => 'themealdb',
+            '--category' => 'Dessert',
+            '--limit' => 5,
+        ])
+            ->expectsOutputToContain('1 criada(s)')
+            ->assertExitCode(0);
+
+        $recipe = CatalogRecipe::where('slug', 'apam-balik')->first();
+        $this->assertNotNull($recipe);
+        $this->assertEquals('themealdb', $recipe->source);
+        $this->assertEquals('Sobremesas', $recipe->category);
+        $this->assertCount(3, $recipe->ingredients);
+        $this->assertEquals(200.0, $recipe->ingredients[0]['quantity']);
+        $this->assertEquals(240.0, $recipe->ingredients[1]['quantity']);
+        $this->assertEquals(56.7, $recipe->ingredients[2]['quantity']);
     }
 
     public function test_import_url_command_extracts_schema_org_json_ld_recipe(): void

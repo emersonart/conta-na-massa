@@ -125,6 +125,22 @@ class CulinaryMeasureConverter
             'bases' => ['g'],
             'is_base' => false,
         ],
+        'oz' => [
+            'label' => 'Onça (oz)',
+            'singular' => 'oz',
+            'plural' => 'oz',
+            'short_label' => 'oz',
+            'bases' => ['g', 'ml'],
+            'is_base' => false,
+        ],
+        'lb' => [
+            'label' => 'Libra (lb)',
+            'singular' => 'lb',
+            'plural' => 'lb',
+            'short_label' => 'lb',
+            'bases' => ['g'],
+            'is_base' => false,
+        ],
     ];
 
     /**
@@ -141,15 +157,15 @@ class CulinaryMeasureConverter
             'g' => ['xicara' => 160.0, 'colher_sopa' => 13.0, 'colher_sobremesa' => 9.0, 'colher_cha' => 4.0, 'copo_americano' => 130.0],
         ],
         [
-            'keywords' => ['acucar'],
+            'keywords' => ['acucar', 'sugar'],
             'g' => ['xicara' => 180.0, 'colher_sopa' => 15.0, 'colher_sobremesa' => 10.0, 'colher_cha' => 5.0, 'copo_americano' => 145.0],
         ],
         [
-            'keywords' => ['farinha', 'amido', 'maisena', 'maizena'],
+            'keywords' => ['farinha', 'flour', 'amido', 'maisena', 'maizena'],
             'g' => ['xicara' => 120.0, 'colher_sopa' => 10.0, 'colher_sobremesa' => 7.0, 'colher_cha' => 3.0, 'copo_americano' => 95.0],
         ],
         [
-            'keywords' => ['cacau', 'chocolate em po', 'achocolatado', 'nescau', 'toddy'],
+            'keywords' => ['cacau', 'cocoa', 'chocolate em po', 'achocolatado', 'nescau', 'toddy'],
             'g' => ['xicara' => 100.0, 'colher_sopa' => 8.0, 'colher_sobremesa' => 6.0, 'colher_cha' => 3.0, 'copo_americano' => 80.0],
         ],
         [
@@ -169,7 +185,7 @@ class CulinaryMeasureConverter
             'preferred_container' => 'caixa',
         ],
         [
-            'keywords' => ['manteiga', 'margarina'],
+            'keywords' => ['manteiga', 'margarina', 'butter'],
             'g' => ['xicara' => 200.0, 'colher_sopa' => 15.0, 'colher_sobremesa' => 10.0, 'colher_cha' => 5.0, 'tablete' => 200.0],
         ],
         [
@@ -230,6 +246,7 @@ class CulinaryMeasureConverter
             'lata' => 350.0,
             'caixa' => 1000.0,
             'pacote' => 200.0,
+            'oz' => 29.57,
         ],
         'g' => [
             'g' => 1.0,
@@ -244,6 +261,8 @@ class CulinaryMeasureConverter
             'pacote' => 100.0,
             'tablete' => 200.0,
             'pitada' => 0.5,
+            'oz' => 28.35,
+            'lb' => 453.6,
             'un' => 50.0,
         ],
         'un' => [
@@ -254,7 +273,8 @@ class CulinaryMeasureConverter
     public function normalizeUnit(string $rawUnit): string
     {
         $clean = $this->normalizeText($rawUnit);
-        $clean = str_replace(['.', '_', '-'], ' ', $clean);
+        $clean = str_replace(['(', ')', '.', '_', '-'], ' ', $clean);
+        $clean = preg_replace('/\btipo\b/', ' ', $clean) ?? $clean;
         $clean = preg_replace('/\s+/', ' ', trim($clean)) ?? '';
 
         if ($clean === '') {
@@ -267,16 +287,18 @@ class CulinaryMeasureConverter
             in_array($clean, ['ml', 'mililitro', 'mililitros'], true) => 'ml',
             in_array($clean, ['l', 'lt', 'litro', 'litros'], true) => 'l',
             in_array($clean, ['un', 'und', 'unidade', 'unidades', 'ovo', 'ovos', 'dente', 'dentes', 'folha', 'folhas', 'fatia', 'fatias'], true) => 'un',
-            in_array($clean, ['xicara', 'xicaras', 'xicara de cha', 'xicaras de cha', 'xic', 'cup', 'cups'], true) => 'xicara',
-            in_array($clean, ['colher de sopa', 'colheres de sopa', 'col sopa', 'colher sopa', 'colheres sopa', 'cs', 'tbsp', 'tablespoon', 'tablespoons'], true) => 'colher_sopa',
-            in_array($clean, ['colher de sobremesa', 'colheres de sobremesa', 'col sobremesa', 'colher sobremesa', 'col sobrem'], true) => 'colher_sobremesa',
+            in_array($clean, ['xicara', 'xicaras', 'xicara cha', 'xicaras cha', 'xicara de cha', 'xicaras de cha', 'xic', 'cup', 'cups'], true) => 'xicara',
+            in_array($clean, ['colher de sopa', 'colheres de sopa', 'col sopa', 'colher sopa', 'colheres sopa', 'cs', 'tbsp', 'tbs', 'tblsp', 'tablespoon', 'tablespoons'], true) => 'colher_sopa',
+            in_array($clean, ['colher de sobremesa', 'colheres de sobremesa', 'col sobremesa', 'colher sobremesa', 'colheres sobremesa', 'col sobrem'], true) => 'colher_sobremesa',
             in_array($clean, ['colher de cha', 'colheres de cha', 'col cha', 'colher cha', 'colheres cha', 'cc', 'tsp', 'teaspoon', 'teaspoons'], true) => 'colher_cha',
-            in_array($clean, ['copo americano', 'copos americanos', 'copo', 'copos', 'copo amer'], true) => 'copo_americano',
-            in_array($clean, ['lata', 'latas', 'latinha', 'latinhas'], true) => 'lata',
+            in_array($clean, ['copo americano', 'copos americanos', 'copos americano', 'copo americanos', 'copo', 'copos', 'copo amer'], true) => 'copo_americano',
+            in_array($clean, ['lata', 'latas', 'latinha', 'latinhas', 'can', 'cans', 'tin', 'tins'], true) => 'lata',
             in_array($clean, ['caixa', 'caixas', 'caixinha', 'caixinhas', 'cx'], true) => 'caixa',
             in_array($clean, ['pacote', 'pacotes', 'pct', 'envelope', 'envelopes', 'sache', 'saches'], true) => 'pacote',
             in_array($clean, ['tablete', 'tabletes', 'barra', 'barras', 'tab'], true) => 'tablete',
-            in_array($clean, ['pitada', 'pitadas'], true) => 'pitada',
+            in_array($clean, ['pitada', 'pitadas', 'pinch', 'pinches'], true) => 'pitada',
+            in_array($clean, ['oz', 'ounce', 'ounces'], true) => 'oz',
+            in_array($clean, ['lb', 'lbs', 'pound', 'pounds'], true) => 'lb',
             default => array_key_exists(str_replace(' ', '_', $clean), self::SUPPORTED_UNITS)
                 ? str_replace(' ', '_', $clean)
                 : 'g',
@@ -387,9 +409,15 @@ class CulinaryMeasureConverter
     public function parseInformalMeasure(string $text, string $ingredientName, string $targetBaseUnit): ?array
     {
         $clean = $this->normalizeText($text);
+        $clean = rtrim($clean, " \t\n\r\0\x0B.;,-");
         if ($clean === '') {
             return null;
         }
+
+        // Strip parentheses and helper words like "tipo" so "colher (sopa)" -> "colher sopa"
+        $clean = str_replace(['(', ')'], ' ', $clean);
+        $clean = preg_replace('/\btipo\b/', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/\s+/', ' ', trim($clean)) ?? '';
 
         // Normalize decimal commas and word quantities
         $clean = preg_replace('/(\d),(\d)/', '$1.$2', $clean) ?? $clean;
@@ -674,16 +702,18 @@ class CulinaryMeasureConverter
         }
 
         $patterns = [
-            '/^(xicaras?(?:\s+de\s+cha)?|xic\.?|cups?)\b/',
+            '/^(xicara(?:s)?(?:\s+(?:de\s+)?cha)?|xic\.?|cups?)\b/',
             '/^(colher(?:es)?(?:\s+de)?\s+sobremesa|col\.?\s*sobrem(?:esa)?)\b/',
-            '/^(colher(?:es)?(?:\s+de)?\s+sopa|col\.?\s*sopa|cs|tbsp|tablespoons?)\b/',
+            '/^(colher(?:es)?(?:\s+de)?\s+sopa|col\.?\s*sopa|cs|tbsp|tbs|tblsp|tablespoons?)\b/',
             '/^(colher(?:es)?(?:\s+de)?\s+cha|col\.?\s*cha|cc|tsp|teaspoons?)\b/',
-            '/^(copos?\s+americanos?|copos?|copo\s+amer\.?)\b/',
-            '/^(latinhas?|latas?)\b/',
+            '/^(copo(?:s)?(?:\s+americanos?)?|copo\s+amer\.?)\b/',
+            '/^(latinhas?|latas?|cans?|tins?)\b/',
             '/^(caixinhas?|caixas?|cx)\b/',
             '/^(pacotes?|pct|envelopes?|saches?)\b/',
             '/^(tabletes?|barras?|tab\.?)\b/',
-            '/^(pitadas?)\b/',
+            '/^(pitadas?|pinch(?:es)?)\b/',
+            '/^(ounces?|oz)\b/',
+            '/^(pounds?|lbs?)\b/',
             '/^(quilogramas?|kilos?|kg)\b/',
             '/^(mililitros?|ml)\b/',
             '/^(litros?|lt|l)\b/',

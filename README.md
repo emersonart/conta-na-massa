@@ -12,9 +12,9 @@
 
 [Funcionalidades](#-funcionalidades) •
 [Modo Vibe (IA)](#-modo-vibe--ia-culinária) •
-[Segurança & Isolamento](#-segurança--isolamento-de-dados) •
+[Catálogo & Sincronização](#-catálogo-de-receitas--sincronização-catalogsync) •
 [Instalação](#-instalação-e-execução) •
-[Documentação](#-documentação) •
+[Créditos](#-fontes-de-receitas-créditos--agradecimentos) •
 [Licença](#-licença)
 
 </div>
@@ -52,7 +52,30 @@ O **Conta na Massa** resolve isso automaticamente através de **fichas técnicas
 ### 📚 Catálogo de Receitas & Sincronização (`catalog:sync`)
 - Catálogo compartilhado (`catalog_recipes`) populado por seed JSON curado (`CatalogRecipeSeeder`) com 30 receitas brasileiras, `vibe_tags` e medidas duplas.
 - Busca por título, categoria, ingrediente, tempo máximo e tags de vibe diretamente em `/catalog`, com cruzamento automático com a despensa e importação em 1 clique para ficha técnica.
-- Pipeline extensível via `php artisan catalog:sync` (fontes `local`, `remote-json`, `cooklang`, `wikilivros`) e `php artisan catalog:import-url` (Schema.org JSON-LD) com validação anti-SSRF e deduplicação por `content_hash`.
+- Pipeline extensível via `php artisan catalog:sync` com suporte às principais fontes abertas (`local`, `remote-json`, `cooklang`, `wikilivros`, `afrodite`, `themealdb`) e `php artisan catalog:import-url` (Schema.org JSON-LD), com validação anti-SSRF e deduplicação idempotente por `content_hash`.
+
+```bash
+cd backend
+
+# 1. Seed curado local (30 receitas calibradas de confeitaria/panificação BR)
+php artisan db:seed --class=CatalogRecipeSeeder
+php artisan catalog:sync --source=local --dry-run
+
+# 2. Wikilivros PT-BR (API oficial MediaWiki — CC BY-SA 4.0)
+php artisan catalog:sync --source=wikilivros --category="Bolos" --limit=15
+php artisan catalog:sync --source=wikilivros --category="Doces" --limit=15
+
+# 3. Base comunitária Afrodite.json (GitHub — com filtro temático padrão)
+php artisan catalog:sync --source=afrodite --limit=20
+
+# 4. TheMealDB (API pública gratuita — sobremesas internacionais)
+php artisan catalog:sync --source=themealdb --category="Dessert" --limit=15
+
+# 5. JSON remoto próprio, arquivos Cooklang (.cook) ou URL pública Schema.org JSON-LD
+php artisan catalog:sync --source=remote-json --url="https://seu-repo.com/catalog_recipes.json"
+php artisan catalog:sync --source=cooklang --path="/caminho/para/receitas-cook"
+php artisan catalog:import-url "https://site-publico.com/receita" --category="Bolos Caseiros"
+```
 
 ### 📊 Simulador de Canais de Venda
 - **Venda Direta / Balcão**: Lucro líquido integral.
@@ -218,6 +241,19 @@ npm run build
 
 ---
 
+## 🙏 Fontes de Receitas, Créditos & Agradecimentos
+
+O **Conta na Massa** apoia a cultura de dados abertos e agradece às comunidades e projetos que tornam a catalogação culinária acessível:
+
+- **[Wikilivros — Livro de Receitas (Wikimedia PT-BR)](https://pt.wikibooks.org/wiki/Livro_de_receitas)**: Acervo colaborativo em português consumido via API oficial do MediaWiki (`--source=wikilivros`). Todo conteúdo sincronizado dessa fonte é atribuído sob a licença **Creative Commons Atribuição-CompartilhaIgual 4.0 (CC BY-SA 4.0)**, preservando `source_url` e `license` em cada registro.
+- **[Afrodite.json (`adrianosferreira/afrodite.json`)](https://github.com/adrianosferreira/afrodite.json)**: Base comunitária aberta de receitas em português no GitHub, utilizada opcionalmente via `--source=afrodite` com filtro temático (`--filter=`) para confeitaria, panificação e salgados. Recomendamos revisão editorial das fichas antes da publicação em catálogos próprios.
+- **[TheMealDB](https://www.themealdb.com/)**: Agradecimento pela API JSON aberta e gratuita de receitas internacionais (`--source=themealdb`). Para uso em produção ou alto volume, considere apoiar o projeto no site oficial.
+- **[Cooklang](https://cooklang.org/)**: Especificação open-source em texto puro (`.cook`) para versionamento de receitas (`--source=cooklang`).
+- **[Schema.org `Recipe` (JSON-LD)](https://schema.org/Recipe)**: Padrão aberto de dados estruturados suportado por `catalog:import-url` — utilize de forma responsável, respeitando os termos de uso e créditos dos sites de origem.
+- **Ecossistema Open Source**: Nosso agradecimento especial às comunidades [Laravel](https://laravel.com), [React](https://react.dev), [Tailwind CSS](https://tailwindcss.com), [PostgreSQL](https://www.postgresql.org) e [Lucide Icons](https://lucide.dev).
+
+---
+
 ## 📄 Licença
 
-Distribuído sob a licença **MIT**. Consulte o arquivo [`LICENSE`](LICENSE) para obter mais informações.
+O código-fonte do **Conta na Massa** é distribuído sob a licença **MIT** (consulte [`LICENSE`](LICENSE)). Receitas importadas de fontes externas mantêm suas respectivas licenças e atribuições originais registradas nos campos `source_url` e `license` da tabela `catalog_recipes`.

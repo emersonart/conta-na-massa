@@ -74,7 +74,7 @@ Isso elimina complexidades de CORS em produção, dispensa proxy reverso adicion
 - **Decisão**:
   1. Manter `catalog_recipes` como tabela global de referência (somente leitura na API do usuário), cruzada com a despensa do usuário autenticado via `RecipeCatalogService` e exposta ao Chef Vibe via tools (`search_catalog_recipes`, `import_catalog_recipe`).
   2. Armazenar `display_quantity`/`display_unit` opcionais em `recipe_ingredients` mantendo `quantity` sempre em unidade base, com conversão e exibição dupla via `CulinaryMeasureConverter`.
-  3. Desacoplar fontes externas atrás de `RecipeSourceInterface` (`LocalJsonSource`, `RemoteJsonSource`, `CooklangSource`, `WikilivrosSource`, `SchemaOrgJsonLdSource`), validadas por `SafeUrlValidator` (anti-SSRF) e sincronizadas de forma idempotente por `content_hash` via `php artisan catalog:sync`.
+  3. Desacoplar fontes externas atrás de `RecipeSourceInterface` (`LocalJsonSource`, `RemoteJsonSource`, `CooklangSource`, `WikilivrosSource`, `AfroditeJsonSource`, `TheMealDbSource`, `SchemaOrgJsonLdSource`), validadas por `SafeUrlValidator` (anti-SSRF) e sincronizadas de forma idempotente por `content_hash` via `php artisan catalog:sync`.
 - **Consequência**: Fonte única de verdade para plataforma e IA, compatível tanto com PostgreSQL 16 quanto com SQLite em memória nos testes automatizados.
 
 ---

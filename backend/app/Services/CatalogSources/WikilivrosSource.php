@@ -28,7 +28,7 @@ class WikilivrosSource implements RecipeSourceInterface
 
         $cmTitle = str_starts_with($category, 'Categoria:')
             ? $category
-            : "Categoria:Livro_de_receitas/{$category}";
+            : "Categoria:{$category}";
 
         $listResponse = Http::timeout(15)
             ->withUserAgent(self::USER_AGENT)
@@ -36,7 +36,7 @@ class WikilivrosSource implements RecipeSourceInterface
                 'action' => 'query',
                 'list' => 'categorymembers',
                 'cmtitle' => $cmTitle,
-                'cmlimit' => $limit,
+                'cmlimit' => min(50, $limit + 5), // Fetch slightly extra to skip category index pages
                 'cmnamespace' => 0,
                 'format' => 'json',
             ]);
@@ -50,7 +50,17 @@ class WikilivrosSource implements RecipeSourceInterface
             return [];
         }
 
-        $pageIds = array_values(array_filter(array_column($members, 'pageid')));
+        $cleanCategory = str_replace('Categoria:', '', $cmTitle);
+        $filteredMembers = array_values(array_filter($members, function ($member) use ($cleanCategory) {
+            $title = (string) ($member['title'] ?? '');
+            if ($title === '') {
+                return false;
+            }
+            // Skip category index pages like "Livro de receitas/Bolos"
+            return mb_strtolower($title, 'UTF-8') !== mb_strtolower("Livro de receitas/{$cleanCategory}", 'UTF-8');
+        }));
+
+        $pageIds = array_slice(array_values(array_filter(array_column($filteredMembers, 'pageid'))), 0, $limit);
         if (empty($pageIds)) {
             return [];
         }
@@ -90,7 +100,7 @@ class WikilivrosSource implements RecipeSourceInterface
                 (string) $page['pageid'],
                 (string) $page['title'],
                 $wikitext,
-                str_replace(['Categoria:Livro_de_receitas/', 'Categoria:'], '', $cmTitle)
+                $cleanCategory
             );
 
             if ($dto !== null) {
@@ -104,15 +114,36 @@ class WikilivrosSource implements RecipeSourceInterface
     public function parseWikitext(string $pageId, string $rawTitle, string $wikitext, string $category): ?CatalogRecipeData
     {
         $cleanTitle = trim(preg_replace('/^Livro de receitas\//i', '', $rawTitle) ?? $rawTitle);
-        $ingredientsText = $this->extractSection($wikitext, ['Ingredientes']);
-        $instructionsText = $this->extractSection($wikitext, ['Modo de preparo', 'Preparo', 'Instruções', 'Modo de fazer']);
+
+        // If the page has multiple variations (e.g. "== Bolo areia - 1 ==", "== Bolo areia - 2 =="),
+        // isolate the first variation block so ingredients don't mix across variants.
+        $scopedWikitext = $this->isolateFirstVariantIfPresent($wikitext);
+
+        $ingredientsText = $this->extractSection($scopedWikitext, ['Ingredientes']);
+        $instructionsText = $this->extractSection($scopedWikitext, ['Modo de preparo', 'Preparo', 'Instruções', 'Modo de fazer']);
+
+        // Handle combined Wikilivros format: ==='''Ingredientes e Preparo:'''=== with * bullets and :'''Preparo:''' # steps
+        if ($ingredientsText === '') {
+            $combined = $this->extractSection($scopedWikitext, ["Ingredientes e Preparo:?", "Ingredientes e Modo de Preparo:?"]);
+            if ($combined !== '') {
+                [$ingredientsText, $combinedInstructions] = $this->splitCombinedSection($combined);
+                if ($instructionsText === '') {
+                    $instructionsText = $combinedInstructions;
+                }
+            }
+        }
+
+        // Last resort fallback: collect bulleted ingredient lines before "Preparo"
+        if ($ingredientsText === '' && preg_match('/^(\*[^\n]+(?:\n\*[^\n]+)*)/m', $scopedWikitext, $m)) {
+            $ingredientsText = $m[1];
+        }
 
         $ingredients = $this->parseIngredientLines($ingredientsText);
         if (empty($ingredients)) {
             return null;
         }
 
-        $instructions = $this->cleanWikitext($instructionsText);
+        $instructions = $this->cleanInstructions($instructionsText);
         if ($instructions === '') {
             $instructions = 'Consulte o passo a passo completo na fonte original.';
         }
@@ -133,16 +164,25 @@ class WikilivrosSource implements RecipeSourceInterface
             prepTimeMinutes: 40,
             difficulty: 'medio',
             estimatedCostTier: 'medio',
-            vibeTags: ['wikilivros', mb_strtolower($category, 'UTF-8')],
+            vibeTags: array_values(array_unique(['wikilivros', mb_strtolower($category, 'UTF-8')])),
             ingredients: $ingredients,
             instructions: $instructions,
         );
     }
 
-    private function extractSection(string $wikitext, array $sectionNames): string
+    private function isolateFirstVariantIfPresent(string $wikitext): string
     {
-        $escaped = array_map(fn ($s) => preg_quote($s, '/'), $sectionNames);
-        $pattern = '/^={2,3}\s*(?:' . implode('|', $escaped) . ')\s*={2,3}\s*$(.*?)(?=^={2,3}[^=]+={2,3}\s*$|\z)/imsu';
+        if (preg_match('/^==[^=].*?-\s*1\s*==\s*$(.*?)(?=^==[^=].*?-\s*2\s*==|\z)/msu', $wikitext, $m)) {
+            return $m[1];
+        }
+
+        return $wikitext;
+    }
+
+    private function extractSection(string $wikitext, array $sectionPatterns): string
+    {
+        $joined = implode('|', $sectionPatterns);
+        $pattern = "/^={2,4}\\s*(?:''')?(?:{$joined})(?:''')?\\s*={2,4}\\s*$(.*?)(?=^={2,4}[^=]+={2,4}\\s*$|\\z)/imsu";
 
         if (preg_match($pattern, $wikitext, $m)) {
             return trim($m[1]);
@@ -151,12 +191,34 @@ class WikilivrosSource implements RecipeSourceInterface
         return '';
     }
 
+    private function splitCombinedSection(string $combined): array
+    {
+        if (preg_match("/^:?(?:''')?\\s*(?:Modo de )?Preparo\\s*:?(?:''')?\\s*$/im", $combined, $m, PREG_OFFSET_CAPTURE)) {
+            $pos = $m[0][1];
+            $ingPart = trim(substr($combined, 0, $pos));
+            $instPart = trim(substr($combined, $pos + strlen($m[0][0])));
+
+            return [$ingPart, $instPart];
+        }
+
+        return [$combined, ''];
+    }
+
     private function parseIngredientLines(string $section): array
     {
         $ingredients = [];
 
         foreach (preg_split('/\r?\n/', $section) ?: [] as $line) {
-            $clean = $this->cleanWikitext(ltrim(trim($line), '*#- '));
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#') || str_starts_with($trimmed, ':')) {
+                continue;
+            }
+            if (!str_starts_with($trimmed, '*') && !str_starts_with($trimmed, '-')) {
+                continue;
+            }
+
+            $clean = $this->cleanWikitext(ltrim($trimmed, '*- '));
+            $clean = trim(rtrim($clean, " \t\n\r\0\x0B.;,-"));
             if ($clean === '') {
                 continue;
             }
@@ -172,14 +234,7 @@ class WikilivrosSource implements RecipeSourceInterface
 
     private function parseIngredientLine(string $line): ?array
     {
-        $parts = preg_split('/\s+de\s+/i', $line, 2);
-        $ingredientName = count($parts) === 2 ? trim($parts[1]) : $line;
-        $ingredientName = trim(preg_replace('/^\d+(?:[.,\/]\d+)?\s*/', '', $ingredientName) ?? $ingredientName);
-
-        if ($ingredientName === '') {
-            $ingredientName = $line;
-        }
-
+        $ingredientName = $this->extractIngredientName($line);
         $targetBase = $this->inferBaseUnitFromLine($line);
         $parsedMeasure = $this->measureConverter->parseInformalMeasure($line, $ingredientName, $targetBase);
 
@@ -209,21 +264,64 @@ class WikilivrosSource implements RecipeSourceInterface
         ];
     }
 
+    private function extractIngredientName(string $line): string
+    {
+        // Split after "... de <ingredient>" when measure is followed by "de"
+        $parts = preg_split('/\s+de\s+/i', $line, 2);
+        if (count($parts) === 2 && trim($parts[1]) !== '') {
+            return trim(rtrim($parts[1], " \t\n\r\0\x0B.;,-"));
+        }
+
+        $stripped = preg_replace('/^\d+(?:[.,\/]\d+)?\s*/', '', $line) ?? $line;
+
+        return trim(rtrim($stripped, " \t\n\r\0\x0B.;,-")) ?: $line;
+    }
+
     private function inferBaseUnitFromLine(string $line): string
     {
         $lower = mb_strtolower($line, 'UTF-8');
-        if (preg_match('/\b(ml|litro|litros|leite|agua|água|oleo|óleo|suco|azeite)\b/u', $lower)
+        if (preg_match('/\b(ml|litro|litros|leite|agua|água|oleo|óleo|suco|azeite|calice|cálice)\b/u', $lower)
             && !str_contains($lower, 'condensado')
             && !str_contains($lower, 'em po')
             && !str_contains($lower, 'em pó')
             && !str_contains($lower, 'creme de leite')) {
             return 'ml';
         }
-        if (preg_match('/\b(ovo|ovos|unidade|unidades)\b/u', $lower) && !preg_match('/\b(g|kg|xicara|xícara)\b/u', $lower)) {
+        if (preg_match('/\b(ovo|ovos|unidade|unidades)\b/u', $lower) && !preg_match('/\b(g|kg|gramas|xicara|xícara)\b/u', $lower)) {
             return 'un';
         }
 
         return 'g';
+    }
+
+    private function cleanInstructions(string $text): string
+    {
+        $lines = [];
+        $stepNum = 1;
+
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+            // Stop before wiki navigation/category footers
+            if (str_starts_with($trimmed, '{{') || str_starts_with($trimmed, '[[Categoria:')) {
+                break;
+            }
+
+            $isOrdered = str_starts_with($trimmed, '#');
+            $clean = $this->cleanWikitext(ltrim($trimmed, '#*-: '));
+            if ($clean === '') {
+                continue;
+            }
+
+            $lines[] = $isOrdered ? "{$stepNum}. {$clean}" : $clean;
+            if ($isOrdered) {
+                $stepNum++;
+            }
+        }
+
+        return implode("\n", $lines);
     }
 
     private function cleanWikitext(string $text): string

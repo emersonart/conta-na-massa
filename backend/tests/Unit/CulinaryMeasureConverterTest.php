@@ -72,6 +72,31 @@ class CulinaryMeasureConverterTest extends TestCase
         $this->assertNotNull($grams);
         $this->assertEquals(250.0, $grams['base_quantity']);
         $this->assertEquals('g', $grams['display_unit']);
+
+        $parenSpoon = $this->converter->parseInformalMeasure('1 colher (sopa) de manteiga;', 'Manteiga', 'g');
+        $this->assertNotNull($parenSpoon);
+        $this->assertEquals(15.0, $parenSpoon['base_quantity']);
+        $this->assertEquals('colher_sopa', $parenSpoon['display_unit']);
+
+        $parenCup = $this->converter->parseInformalMeasure('2 copos (tipo americano) de açúcar', 'Açúcar', 'g');
+        $this->assertNotNull($parenCup);
+        $this->assertEquals(290.0, $parenCup['base_quantity']);
+        $this->assertEquals('copo_americano', $parenCup['display_unit']);
+
+        $parenXic = $this->converter->parseInformalMeasure('1 xícara (chá) de farinha', 'Farinha', 'g');
+        $this->assertNotNull($parenXic);
+        $this->assertEquals(120.0, $parenXic['base_quantity']);
+        $this->assertEquals('xicara', $parenXic['display_unit']);
+
+        $oz = $this->converter->parseInformalMeasure('2 oz', 'Butter', 'g');
+        $this->assertNotNull($oz);
+        $this->assertEquals(56.7, $oz['base_quantity']);
+        $this->assertEquals('oz', $oz['display_unit']);
+
+        $lb = $this->converter->parseInformalMeasure('1 lb', 'Flour', 'g');
+        $this->assertNotNull($lb);
+        $this->assertEquals(453.6, $lb['base_quantity']);
+        $this->assertEquals('lb', $lb['display_unit']);
     }
 
     public function test_computes_household_equivalent_and_dual_display(): void

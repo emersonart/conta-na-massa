@@ -463,13 +463,13 @@ PROMPT;
             return true;
         }
 
-        $providerName = strtolower(trim((string) config('services.ai.provider', env('AI_PROVIDER', 'openai'))));
+        $providerName = strtolower(trim((string) config('services.ai.provider', 'openai')));
 
         return match ($providerName) {
-            'anthropic', 'claude' => filled(config('services.ai.anthropic.key', env('ANTHROPIC_API_KEY'))),
-            'gemini', 'google' => filled(config('services.ai.gemini.key', env('GEMINI_API_KEY'))),
-            'openrouter' => filled(config('services.ai.openrouter.key', env('OPENROUTER_API_KEY'))),
-            default => filled(config('services.ai.openai.key', env('OPENAI_API_KEY'))),
+            'anthropic', 'claude' => filled(config('services.ai.anthropic.key')),
+            'gemini', 'google' => filled(config('services.ai.gemini.key')),
+            'openrouter' => filled(config('services.ai.openrouter.key')),
+            default => filled(config('services.ai.openai.key')),
         };
     }
 

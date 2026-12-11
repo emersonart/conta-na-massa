@@ -26,8 +26,8 @@ class GeminiProvider implements AiProviderInterface
 
     public function __construct(?string $apiKey = null, ?string $model = null)
     {
-        $this->apiKey = $apiKey ?? (string) config('services.ai.gemini.key', env('GEMINI_API_KEY', ''));
-        $this->model = $model ?? (string) config('services.ai.gemini.model', env('GEMINI_MODEL', 'gemini-2.0-flash'));
+        $this->apiKey = $apiKey ?? (string) config('services.ai.gemini.key', '');
+        $this->model = $model ?? (string) (config('services.ai.gemini.model') ?: 'gemini-2.0-flash');
     }
 
     public function getName(): string

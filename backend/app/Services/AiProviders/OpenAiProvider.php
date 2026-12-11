@@ -35,10 +35,10 @@ class OpenAiProvider implements AiProviderInterface
         ?string $providerName = null,
         array $extraHeaders = []
     ) {
-        $this->apiKey = $apiKey ?? (string) config('services.ai.openai.key', env('OPENAI_API_KEY', ''));
-        $baseUrlConfig = $baseUrl ?? (string) config('services.ai.openai.base_url', env('OPENAI_BASE_URL', ''));
+        $this->apiKey = $apiKey ?? (string) config('services.ai.openai.key', '');
+        $baseUrlConfig = $baseUrl ?? (string) config('services.ai.openai.base_url', '');
         $this->baseUrl = ! empty($baseUrlConfig) ? rtrim($baseUrlConfig, '/') : 'https://api.openai.com/v1';
-        $this->model = $model ?? (string) config('services.ai.openai.model', env('OPENAI_MODEL', 'gpt-4o-mini'));
+        $this->model = $model ?? (string) (config('services.ai.openai.model') ?: 'gpt-4o-mini');
         $this->providerName = $providerName ?: 'openai';
         $this->extraHeaders = $extraHeaders;
     }

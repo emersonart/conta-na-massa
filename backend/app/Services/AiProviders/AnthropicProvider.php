@@ -19,9 +19,9 @@ class AnthropicProvider implements AiProviderInterface
 
     public function __construct(?string $apiKey = null, ?string $model = null, ?string $baseUrl = null)
     {
-        $this->apiKey = $apiKey ?? (string) config('services.ai.anthropic.key', env('ANTHROPIC_API_KEY', ''));
-        $this->model = $model ?? (string) config('services.ai.anthropic.model', env('ANTHROPIC_MODEL', 'claude-3-5-haiku-20241022'));
-        $baseUrlConfig = $baseUrl ?? (string) config('services.ai.anthropic.base_url', env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1'));
+        $this->apiKey = $apiKey ?? (string) config('services.ai.anthropic.key', '');
+        $this->model = $model ?? (string) (config('services.ai.anthropic.model') ?: 'claude-3-5-haiku-20241022');
+        $baseUrlConfig = $baseUrl ?? (string) config('services.ai.anthropic.base_url', '');
         $this->baseUrl = ! empty($baseUrlConfig) ? rtrim($baseUrlConfig, '/') : 'https://api.anthropic.com/v1';
     }
 

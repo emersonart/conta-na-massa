@@ -5,14 +5,15 @@ set -e
 chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache 2>/dev/null || true
 chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache 2>/dev/null || true
 
-# Copy .env if not exists
-if [ ! -f /var/www/html/.env ]; then
-    echo "📋 Criando .env a partir do .env.example..."
-    cp /var/www/html/.env.example /var/www/html/.env
-fi
+# Fall back to local backend/.env only when APP_KEY is not injected via environment
+if [ -z "${APP_KEY}" ]; then
+    if [ ! -f /var/www/html/.env ]; then
+        echo "📋 Criando .env a partir do .env.example..."
+        cp /var/www/html/.env.example /var/www/html/.env
+    fi
 
-# Generate app key if missing
-php artisan key:generate --force --no-interaction || true
+    php artisan key:generate --force --no-interaction || true
+fi
 
 # Instalar ou atualizar dependências PHP caso vendor esteja vazio ou composer.lock tenha mudado
 LOCK_HASH=""

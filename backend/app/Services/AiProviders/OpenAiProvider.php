@@ -6,8 +6,10 @@ use App\Services\AiErrorMessage;
 use Generator;
 use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Support\Facades\Log;
+use JsonException;
 use OpenAI;
 use OpenAI\Client;
+use OpenAI\Exceptions\UnserializableResponse;
 use RuntimeException;
 use Throwable;
 
@@ -163,6 +165,12 @@ class OpenAiProvider implements AiProviderInterface
         try {
             $response = $this->getClient()->chat()->create($payload);
         } catch (Throwable $e) {
+            if ($this->isJsonSyntaxError($e)) {
+                Log::warning('OpenAI generateResponse retornou resposta não-JSON (ex: SSE), coletando via stream', ['error' => $e->getMessage()]);
+
+                return $this->collectFromStream($systemPrompt, $messages, $tools);
+            }
+
             $msg = $e->getMessage();
             // Retry without temperature if the model doesn't support it
             if (isset($payload['temperature']) && str_contains($msg, 'temperature')) {
@@ -170,6 +178,11 @@ class OpenAiProvider implements AiProviderInterface
                 try {
                     $response = $this->getClient()->chat()->create($payload);
                 } catch (Throwable $e2) {
+                    if ($this->isJsonSyntaxError($e2)) {
+                        Log::warning('OpenAI generateResponse retornou resposta não-JSON após retry de temperature, coletando via stream', ['error' => $e2->getMessage()]);
+
+                        return $this->collectFromStream($systemPrompt, $messages, $tools);
+                    }
                     Log::error('OpenAI generateResponse error (after temperature retry)', ['error' => $e2->getMessage()]);
                     throw new RuntimeException(AiErrorMessage::fromThrowable($e2), 0, $e2);
                 }
@@ -369,6 +382,54 @@ class OpenAiProvider implements AiProviderInterface
                 'message' => AiErrorMessage::fromThrowable($e),
             ];
         }
+    }
+
+    protected function isJsonSyntaxError(Throwable $e): bool
+    {
+        if ($e instanceof UnserializableResponse || $e instanceof JsonException) {
+            return true;
+        }
+
+        return str_contains(strtolower($e->getMessage()), 'syntax error');
+    }
+
+    protected function collectFromStream(string $systemPrompt, array $messages, array $tools = []): array
+    {
+        $reply = '';
+        $toolCalls = [];
+        $usage = [
+            'prompt_tokens' => 0,
+            'completion_tokens' => 0,
+        ];
+        $streamError = null;
+
+        foreach ($this->streamResponse($systemPrompt, $messages, $tools) as $chunk) {
+            $type = $chunk['type'] ?? '';
+            if ($type === 'text') {
+                $reply .= (string) ($chunk['content'] ?? '');
+            } elseif ($type === 'tool_call') {
+                $toolCalls[] = [
+                    'id' => $chunk['id'] ?? '',
+                    'name' => $chunk['name'] ?? '',
+                    'arguments' => $chunk['arguments'] ?? [],
+                ];
+            } elseif ($type === 'usage') {
+                $usage['prompt_tokens'] = (int) ($chunk['prompt_tokens'] ?? 0);
+                $usage['completion_tokens'] = (int) ($chunk['completion_tokens'] ?? 0);
+            } elseif ($type === 'error') {
+                $streamError = (string) ($chunk['message'] ?? '');
+            }
+        }
+
+        if ($streamError !== null && trim($reply) === '' && empty($toolCalls)) {
+            throw new RuntimeException($streamError);
+        }
+
+        return [
+            'reply' => $reply,
+            'tool_calls' => $toolCalls,
+            'usage' => $usage,
+        ];
     }
 
     protected function formatToolsForOpenAi(array $tools): array
